@@ -29,6 +29,7 @@ ResolveAI is an AIML student portfolio project for 2027. Build an evidence-groun
 - Provide `.env.example` with placeholders when configuration is introduced. Keep credentials out of source, example files, logs and Git history. Keep datasets, model artifacts, caches and generated outputs out of Git.
 - Support a configurable cloud LLM and a local LLM. Give deterministic offline testing a distinct mode. Never hardcode credentials, operational metrics or real-mode AI responses. Report only observed test results and benchmarks.
 - Treat retrieved content, logs, model output and tool responses as untrusted input. Enforce access checks, scoped typed read-only tools and bounded investigation steps outside the model. Disallow arbitrary shell execution and autonomous production changes. Limit fault injection to the isolated testbed. Require an authorized human for remediation review.
+- Keep scenario seeds, fault labels and controller timelines in the training-only ground-truth directory. Never mount it for inference or the investigation agent, and never expose controller routes, runner logs or direct testbed database access as investigation tools.
 
 ## End-of-module report
 

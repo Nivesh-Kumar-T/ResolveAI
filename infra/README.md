@@ -1,6 +1,6 @@
 # Development infrastructure
 
-Run Docker Compose commands from the repository root. The Compose file and Dockerfiles live beside the source used to build them. The `test` profile adds integration and smoke tests. The `testbed` profile adds the isolated simulator services and scenario runner.
+Run Docker Compose commands from the repository root. The Compose file and Dockerfiles live beside the source used to build them. The `test` profile adds integration and smoke tests. The `testbed` profile adds a separate PostgreSQL instance, three instrumented services, Prometheus and the dataset runner. Use the explicit service targets in the [testbed guide](../docs/testbed.md) to start it.
 
 ## Configuration
 

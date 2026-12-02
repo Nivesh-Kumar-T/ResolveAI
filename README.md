@@ -4,7 +4,7 @@ ResolveAI is a 2027 AIML portfolio project for investigating incidents in a dist
 
 ## Project status
 
-Module 1 provides a working development scaffold. The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The optional testbed simulates a checkout calling inventory and payment services. Telemetry aggregation, incident detection and investigations are planned in later modules.
+The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. Module 2 adds a private API gateway, order service and simulated payment service, plus reproducible generation of labelled telemetry.
 
 ## Start locally
 
@@ -38,13 +38,14 @@ docker compose --profile test run --build --rm smoke
 
 The migration container should show exit code `0`, and readiness should report `ready` with both components `up`. The smoke suite checks the real migration and vector operator, API endpoints, and health rendering on both dashboard pages. The Compose worker health check verifies Celery can respond over Redis. `docker compose --profile test --profile testbed down` stops the stack while keeping the database volume. On Windows, use `.\scripts\dev.ps1 -Mode Test` or `.\scripts\dev.ps1 -Mode Down` as equivalents.
 
-## Run a testbed scenario
+## Generate testbed data
 
 ```powershell
-docker compose --profile testbed run --build --rm scenario --fault error --target payment --seed 42 --verify
+docker compose --profile testbed run --build --rm scenario --mode quick
+docker compose --profile testbed run --rm scenario --mode benchmark --seed 42 --seed 73
 ```
 
-The command starts the three private services and prints measured request durations and HTTP status codes for baseline, fault, and recovery. Expect `200`, `502`, then `200` for the error scenario. Use `--fault outage` for a simulated dependency `503` or `--fault latency` for a bounded delay. Run one scenario at a time. The fault expires automatically, and no testbed ports are published.
+Each command starts or checks the testbed services, runs seeded traffic through the three services, verifies the expected fault outcomes and publishes datasets under `data/generated/`. Inference files and training labels have separate manifests and directories. The [testbed guide](docs/testbed.md) covers individual scenarios, signal formats, testing, recovery and cleanup.
 
 ## Develop on the host
 
@@ -55,7 +56,7 @@ docker compose up -d --wait db redis
 Push-Location backend
 uv sync --locked
 uv run --locked alembic upgrade head
-uv run --locked pytest -m "not integration and not smoke"
+uv run --locked pytest -m "not integration and not smoke and not testbed"
 uv run --locked uvicorn app.main:create_app --factory --host 127.0.0.1 --reload --no-access-log
 ```
 
@@ -75,8 +76,8 @@ The frontend defaults to `http://127.0.0.1:8000` and accepts a server-only `API_
 | --- | --- |
 | `backend/` | API, settings, persistence, migrations, and worker configuration |
 | `frontend/` | Next.js dashboard and UI components |
-| `services/` | Private checkout, inventory, and payment simulators |
-| `ml/`, `evaluation/`, `data/` | Future ML and evaluation entry points and conventions for local datasets |
+| `services/` | Private gateway, order and payment services, telemetry and dataset collection |
+| `ml/`, `evaluation/`, `data/` | ML and evaluation entry points and local dataset outputs |
 | `infra/`, `scripts/` | Infrastructure reference and repeatable development commands |
 | `docs/`, `tests/` | Architecture and learning guides, plus unit, integration, and smoke tests |
 

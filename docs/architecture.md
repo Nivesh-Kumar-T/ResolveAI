@@ -7,7 +7,12 @@ This document describes the target design and tracks the implemented foundation 
 - FastAPI creates the SQLAlchemy pool and Redis client inside its lifespan. The liveness route is independent of these connections. Readiness runs a pgvector query and a Redis ping concurrently with a deadline and at most one in-flight check per dependency. `GET /api/v1/status` returns the service name and API version.
 - Compose starts PostgreSQL and Redis, runs an Alembic migration to enable `vector`, then starts the API and a JSON-only Celery worker. The PostgreSQL volume persists across restarts. Application-domain tables arrive with their owning modules.
 - Next.js renders both dashboard routes with a server-side, uncached call to `/health/ready`. The UI distinguishes an unreachable API from a responding API with unavailable dependencies.
-- The testbed runs a checkout service and two dependency simulators on a private Compose network. Its seeded runner exercises baseline, expiring fault, and recovery phases. Distributed telemetry and scenario dataset generation arrive with the telemetry and detection modules.
+
+## Module 2 implementation
+
+- The private gateway forwards to Order Service, which calls the simulated Payment Service and persists order state in a dedicated PostgreSQL volume. Payment and order UUID constraints keep retries safe.
+- OpenTelemetry records request, downstream and database spans. Prometheus scrapes the SDK-exported counters, gauges and histograms. The local span and request-log files share correlation and trace IDs.
+- A seeded runner measures counter deltas around baseline, fault and recovery windows and publishes correlated JSONL signals. Scenario labels, seeds and fault-control timelines live in a separate runner-only mount. See the [testbed guide](testbed.md).
 
 See the [infrastructure guide](../infra/README.md) for local configuration and verification.
 
@@ -15,8 +20,8 @@ See the [infrastructure guide](../infra/README.md) for local configuration and v
 
 | Component | Owns | Main inputs and outputs |
 | --- | --- | --- |
-| Microservice testbed | A checkout API calling inventory and payment simulators, a seeded workload runner and an isolated fault controller | Scenario manifests drive traffic and time-limited latency, error or dependency outage simulations. Runs produce telemetry and an observed fault timeline. |
-| Telemetry | OpenTelemetry instrumentation and collector, Prometheus scraping, normalized ingestion | Logs and spans reach a private ingest service via the collector. Prometheus serves metric queries. Ingestion records service, environment, run, signal time and native identifiers. |
+| Microservice testbed | A gateway calling Order Service, simulated Payment Service, a seeded workload runner and isolated fault controllers | Seeded workloads and expiring faults produce measured telemetry and an observed fault timeline. |
+| Telemetry | OpenTelemetry SDK, a local JSONL exporter, Prometheus scraping and offline dataset collection | Spans and logs join by request correlation. Prometheus serves metric queries. The runner records service, run, signal time and native identifiers for offline processing. |
 | Detection and ML | Feature extraction, dataset generation, CPU training, evaluation and inference | Prometheus windows and normalized events yield an ordered feature vector. Inference writes versioned scores and opens or updates incidents through the incident service. |
 | Knowledge | Approved runbooks and resolved historical incidents, ingestion, chunking, embedding and retrieval | Source revisions produce searchable chunks with stable locations. Retrieval returns ranked candidates with their source and revision IDs. |
 | Investigation | LangGraph state, bounded read tools, NetworkX topology, diagnosis and citation verification | An incident window and accessible evidence produce ranked hypotheses, cited findings and optional remediation proposals. |

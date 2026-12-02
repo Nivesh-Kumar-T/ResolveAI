@@ -21,12 +21,21 @@ x-testbed: &testbed
   <<: *backend
   profiles: [testbed]
   networks: [testbed]
-  command: [uvicorn, services.testbed:create_testbed_app, --factory, --host, "0.0.0.0", --port, "8010"]
+  command: [uvicorn, services.testbed:create_testbed_app, --factory, --host, "0.0.0.0", --port, "8010", --no-access-log]
+  volumes:
+    - testbed_telemetry:/telemetry
   healthcheck:
     test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8010/health', timeout=2).close()"]
     interval: 3s
     timeout: 3s
     retries: 10
+
+x-testbed-environment: &testbed_environment
+  <<: *backend_environment
+  APP_ENV: test
+  POSTGRES_HOST: testbed-db
+  TESTBED_LOCAL: "1"
+  TESTBED_TELEMETRY_DIR: /telemetry
 
 services:
   db:
@@ -129,35 +138,105 @@ services:
       worker:
         condition: service_healthy
 
-  inventory:
-    <<: *testbed
+  testbed-db:
+    image: pgvector/pgvector:0.8.1-pg17
+    profiles: [testbed]
+    networks: [testbed]
     environment:
-      TESTBED_ROLE: inventory
+      POSTGRES_DB: ${POSTGRES_DB:-resolveai}
+      POSTGRES_USER: ${POSTGRES_USER:-resolveai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first}
+    volumes:
+      - testbed_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  testbed-migrate:
+    <<: *backend
+    profiles: [testbed]
+    networks: [testbed]
+    environment: *testbed_environment
+    command: [alembic, upgrade, head]
+    depends_on:
+      testbed-db:
+        condition: service_healthy
 
   payment:
     <<: *testbed
     environment:
+      <<: *testbed_environment
       TESTBED_ROLE: payment
+    depends_on:
+      testbed-migrate:
+        condition: service_completed_successfully
 
-  checkout:
+  order:
     <<: *testbed
     environment:
-      TESTBED_ROLE: checkout
+      <<: *testbed_environment
+      TESTBED_ROLE: order
     depends_on:
-      inventory:
-        condition: service_healthy
+      testbed-migrate:
+        condition: service_completed_successfully
       payment:
         condition: service_healthy
+
+  gateway:
+    <<: *testbed
+    environment:
+      APP_ENV: test
+      TESTBED_LOCAL: "1"
+      TESTBED_TELEMETRY_DIR: /telemetry
+      TESTBED_ROLE: gateway
+    depends_on:
+      order:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.9.1
+    profiles: [testbed]
+    networks: [testbed]
+    volumes:
+      - ./infra/prometheus-testbed.yml:/etc/prometheus/prometheus.yml:ro
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.retention.time=24h]
+
+  testbed-check:
+    profiles: [testbed]
+    networks: [testbed]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: test
+    environment:
+      RESOLVEAI_RUN_TESTBED: "1"
+    command: [pytest, -m, testbed]
+    depends_on:
+      gateway:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
 
   scenario:
     <<: *backend
     profiles: [testbed]
     networks: [testbed]
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - testbed_telemetry:/telemetry:ro
+      - ./data/generated/inference:/datasets/inference
+      - ./data/generated/ground-truth:/datasets/ground-truth
     entrypoint: [python, /workspace/run_scenario.py]
-    command: [--fault, latency, --verify]
+    command: [--mode, quick]
     depends_on:
-      checkout:
+      gateway:
         condition: service_healthy
+      prometheus:
+        condition: service_started
 
 networks:
   testbed:
@@ -165,3 +244,5 @@ networks:
 
 volumes:
   postgres_data:
+  testbed_postgres:
+  testbed_telemetry:

@@ -1,69 +1,246 @@
-"""Run a bounded, seeded scenario on the private Compose testbed."""
+"""Generate local testbed datasets without mixing scenario labels into telemetry."""
 
 import argparse
+import asyncio
 import json
-from datetime import UTC, datetime
+import sys
+from contextlib import contextmanager
+from pathlib import Path
 from random import Random
-from time import perf_counter, sleep
+from time import perf_counter, time_ns
 from uuid import uuid4
 
 import httpx2
 
+from services.contracts import PRICES, ROLES
+from services.dataset import INFERENCE_FILES, collect_telemetry, metric_interval, parse_metrics, publish, telemetry_offsets
+from services.faults import FAULTS_BY_ROLE
+
+SCENARIOS = {
+    "healthy": None,
+    "database": "order",
+    "timeout": "payment",
+    "latency": "payment",
+    "outage": "payment",
+    "invalid": "payment",
+    "saturation": "payment",
+    "cascade": "payment",
+    "error": "payment",
+}
+DEFAULT_SCENARIOS = tuple(name for name in SCENARIOS if name != "error")
+GATEWAY = "http://gateway:8010"
+FAULT_TTL = 12
+INFERENCE = Path("/datasets/inference")
+GROUND_TRUTH = Path("/datasets/ground-truth")
+RAW = Path("/telemetry")
+
+
+def progress(event: str, **fields: object) -> None:
+    print(json.dumps({"event": event, **fields}), file=sys.stderr, flush=True)
+
+
+@contextmanager
+def exclusive_run():
+    # The CLI runs inside a Linux Compose container, including on Windows hosts.
+    import fcntl
+
+    GROUND_TRUTH.mkdir(parents=True, exist_ok=True)
+    INFERENCE.mkdir(parents=True, exist_ok=True)
+    with (GROUND_TRUTH / ".runner.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError("Another testbed run is active") from error
+        yield
+
+
+async def verify_ready(client: httpx2.AsyncClient) -> None:
+    urls = [f"http://{role}:8010/health" for role in ROLES] + ["http://prometheus:9090/-/ready"]
+    for _ in range(12):
+        results = await asyncio.gather(*(client.get(url, timeout=2) for url in urls), return_exceptions=True)
+        if all(isinstance(result, httpx2.Response) and result.is_success for result in results):
+            return
+        await asyncio.sleep(0.5)
+    raise RuntimeError("Testbed is not ready. Check Compose logs or run the recovery command.")
+
+
+async def control(client: httpx2.AsyncClient, target: str, mode: str | None = None) -> dict:
+    url = f"http://{target}:8010/local/fault"
+    response = (
+        await client.delete(url) if mode is None
+        else await client.post(url, json={"mode": mode, "seconds": FAULT_TTL})
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def snapshot(client: httpx2.AsyncClient) -> dict[str, dict[str, float]]:
+    async def scrape(role: str) -> tuple[str, dict[str, float]]:
+        response = await client.get(f"http://{role}:8010/metrics")
+        response.raise_for_status()
+        return role, parse_metrics(response.text)
+
+    return dict(await asyncio.gather(*(scrape(role) for role in ROLES)))
+
+
+async def generate_traffic(
+    client: httpx2.AsyncClient, rng: Random, run_id: str, count: int, concurrency: int,
+) -> list[dict]:
+    slots = asyncio.Semaphore(concurrency)
+
+    async def submit(item: str) -> dict:
+        order_id, correlation_id = str(uuid4()), str(uuid4())
+        async with slots:
+            started_ns, start = time_ns(), perf_counter()
+            response = await client.post(
+                f"{GATEWAY}/orders", headers={"x-correlation-id": correlation_id},
+                json={"id": order_id, "item": item},
+            )
+            return {
+                "run_id": run_id, "correlation_id": correlation_id, "order_id": order_id,
+                "start_ns": started_ns, "end_ns": time_ns(), "status_code": response.status_code,
+                "duration_ms": round((perf_counter() - start) * 1000, 3),
+            }
+
+    return await asyncio.gather(*(submit(rng.choice(tuple(PRICES))) for _ in range(count)))
+
+
+def verify_outcome(mode: str, rows: list[dict], metric_rows: list[dict], target: str | None) -> None:
+    codes = {row["status_code"] for row in rows}
+    expected_codes = {
+        "healthy": {201}, "database": {503}, "timeout": {504}, "latency": {201},
+        "outage": {503}, "invalid": {502}, "saturation": {201, 503}, "cascade": {503, 504}, "error": {502},
+    }
+    if codes != expected_codes[mode]:
+        raise RuntimeError(f"{mode} produced HTTP statuses {sorted(codes)}; expected {sorted(expected_codes[mode])}")
+    if mode == "latency" and min(row["duration_ms"] for row in rows) < 200:
+        raise RuntimeError("Injected latency was not observed")
+    if mode == "database" and not any(
+        row["service"] == target and row["db_connection_errors"] > 0 for row in metric_rows
+    ):
+        raise RuntimeError("Database connection failures were missing from the metrics")
+
+
+async def run_episode(
+    client: httpx2.AsyncClient, seed: int, mode: str, target: str | None,
+    count: int, signals: dict[str, list[dict]],
+) -> dict:
+    run_id = str(uuid4())
+    rng = Random(f"{seed}:{mode}")
+    episode = {"run_id": run_id, "seed": seed, "scenario": mode, "fault_service": target, "phases": []}
+    offsets = telemetry_offsets(RAW)
+    completed_requests: list[dict] = []
+
+    async def phase(name: str, workload: str) -> None:
+        progress("phase_started", scenario=mode, seed=seed, phase=name, run_id=run_id)
+        before = await snapshot(client)
+        start_ns = time_ns()
+        size = max(8, count) if workload == "cascade" else max(4, count) if workload == "saturation" else count
+        concurrency = 8 if workload == "cascade" else 4 if workload == "saturation" else min(4, count)
+        requests = await generate_traffic(client, rng, run_id, size, concurrency)
+        traffic_end_ns = time_ns()
+        if workload in ("timeout", "cascade"):
+            # The payment handler can finish after the calling service's timeout.
+            await asyncio.sleep(1.45)
+        after = await snapshot(client)
+        end_ns = time_ns()
+        metric_rows = [
+            {"run_id": run_id, "service": role, "start_ns": start_ns, "end_ns": end_ns,
+             **metric_interval(before[role], after[role])}
+            for role in ROLES
+        ]
+        verify_outcome(workload, requests, metric_rows, target)
+        if next(row for row in metric_rows if row["service"] == "gateway")["requests"] != len(requests):
+            raise RuntimeError("Gateway request counters did not match the generated workload")
+        episode["phases"].append({
+            "name": name, "start_ns": start_ns, "end_ns": end_ns, "traffic_end_ns": traffic_end_ns,
+            "is_fault": name == "fault" and target is not None, "request_count": len(requests),
+        })
+        signals["metrics"].extend(metric_rows)
+        completed_requests.extend(requests)
+
+    await phase("baseline", "healthy")
+    if target is None:
+        await phase("fault", "healthy")
+    else:
+        episode["fault"] = await control(client, target, mode)
+        try:
+            await phase("fault", mode)
+            if episode["phases"][-1]["traffic_end_ns"] >= episode["fault"]["expires_ns"]:
+                raise RuntimeError("The fault expired before traffic completed. Reduce --requests.")
+        finally:
+            episode["fault"].update(await control(client, target))
+    await phase("recovery", "healthy")
+
+    correlations = {row["correlation_id"] for row in completed_requests}
+    collected = collect_telemetry(offsets, correlations)
+    for signal, rows in collected.items():
+        gateway_ids = {
+            row["correlation_id"] if signal == "logs" else row["attributes"]["correlation_id"]
+            for row in rows if row["service"] == "gateway" and (signal == "logs" or row["kind"] == "SERVER")
+        }
+        if gateway_ids != correlations:
+            raise RuntimeError(f"Gateway {signal} did not cover every generated request")
+        signals[signal].extend({"run_id": run_id, **row} for row in rows)
+    signals["requests"].extend(completed_requests)
+    progress("episode_completed", scenario=mode, seed=seed, requests=len(completed_requests), run_id=run_id)
+    return episode
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("quick", "benchmark"), default="quick")
+    scenario_args = parser.add_mutually_exclusive_group()
+    scenario_args.add_argument("--scenarios", choices=SCENARIOS, nargs="+")
+    scenario_args.add_argument("--fault", choices=SCENARIOS, help="select a single scenario")
+    parser.add_argument("--target", choices=ROLES, help="override the target for a single --fault")
+    parser.add_argument("--seed", type=int, action="append", help="repeat for multiple seeds")
+    parser.add_argument("--requests", type=int, help="requests per phase")
+    parser.add_argument("--recover", action="store_true", help="clear all faults and check readiness")
+    parser.add_argument("--verify", action="store_true", help="retained for existing commands; verification is automatic")
+    args = parser.parse_args()
+    if args.target and (not args.fault or args.fault not in FAULTS_BY_ROLE[args.target]):
+        parser.error("--target must support the single requested --fault")
+    args.seeds = args.seed if args.seed is not None else ([42] if args.mode == "quick" else [42, 43, 44])
+    args.scenarios = [args.fault] if args.fault else list(dict.fromkeys(args.scenarios or DEFAULT_SCENARIOS))
+    if args.requests is None:
+        args.requests = 6 if args.mode == "quick" else 24
+    if not 2 <= args.requests <= 48 or len(args.seeds) * len(args.scenarios) * args.requests > 2500:
+        parser.error("Use 2 to 48 requests per phase and at most 2500 requests per phase across the matrix")
+    return args
+
+
+async def run(args: argparse.Namespace) -> None:
+    async with httpx2.AsyncClient(timeout=5, trust_env=False) as client:
+        if args.recover:
+            await asyncio.gather(*(control(client, role) for role in ROLES))
+            await verify_ready(client)
+            progress("testbed_recovered")
+            return
+        await verify_ready(client)
+        dataset_id = str(uuid4())
+        progress("dataset_started", dataset_id=dataset_id, mode=args.mode, seeds=args.seeds)
+        created_ns = time_ns()
+        signals: dict[str, list[dict]] = {name: [] for name in INFERENCE_FILES}
+        episodes = []
+        for seed in args.seeds:
+            modes = args.scenarios.copy()
+            Random(seed).shuffle(modes)
+            for mode in modes:
+                episodes.append(await run_episode(client, seed, mode, args.target or SCENARIOS[mode], args.requests, signals))
+        publish(INFERENCE, GROUND_TRUTH, dataset_id, signals, episodes, {
+            "mode": args.mode, "seeds": args.seeds, "scenarios": args.scenarios,
+            "requests_per_phase": args.requests, "fault_ttl_seconds": FAULT_TTL,
+        }, created_ns)
+        progress("dataset_published", dataset_id=dataset_id, episodes=len(episodes))
+        print(json.dumps({"dataset_id": dataset_id, "episodes": len(episodes),
+                          "files": {name: len(rows) for name, rows in signals.items()}}))
+
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fault", choices=["latency", "error", "outage"], default="latency")
-    parser.add_argument("--target", choices=["inventory", "payment"], default="payment")
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--verify", action="store_true", help="fail unless the fault and recovery are observed")
-    args = parser.parse_args()
-    random = Random(args.seed)
-    run_id = str(uuid4())
-    fault_seconds = 3
-    observations = []
-
-    with httpx2.Client(timeout=3.0, trust_env=False) as client:
-        for phase in ("baseline", "fault", "recovery"):
-            if phase == "fault":
-                client.post(
-                    f"http://{args.target}:8010/fault",
-                    json={"mode": args.fault, "seconds": fault_seconds},
-                ).raise_for_status()
-            elif phase == "recovery":
-                sleep(fault_seconds)
-
-            for _ in range(3):
-                item_id = random.choice(("book", "cable", "mouse"))
-                request_id = str(uuid4())
-                started_at = perf_counter()
-                response = client.post(
-                    "http://checkout:8010/checkout",
-                    json={"item_id": item_id, "request_id": request_id},
-                )
-                observations.append({
-                    "phase": phase,
-                    "item_id": item_id,
-                    "request_id": request_id,
-                    "occurred_at": datetime.now(UTC).isoformat(),
-                    "status_code": response.status_code,
-                    "duration_ms": round((perf_counter() - started_at) * 1000, 2),
-                })
-
-    print(json.dumps({
-        "run_id": run_id,
-        "seed": args.seed,
-        "fault": args.fault,
-        "target": args.target,
-        "observations": observations,
-    }, indent=2))
-    if args.verify:
-        for observation in observations:
-            is_fault = observation["phase"] == "fault"
-            expected = 502 if is_fault and args.fault != "latency" else 200
-            if observation["status_code"] != expected:
-                raise SystemExit(f"Unexpected HTTP status during {observation['phase']}")
-            if is_fault and args.fault == "latency" and observation["duration_ms"] < 180:
-                raise SystemExit("Expected injected latency during fault phase")
+    args = parse_args()
+    with exclusive_run():
+        asyncio.run(run(args))
 
 
 if __name__ == "__main__":

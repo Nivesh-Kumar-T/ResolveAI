@@ -12,7 +12,7 @@ FROM python:3.12.16-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PATH="/workspace/backend/.venv/bin:$PATH" PYTHONPATH="/workspace"
 WORKDIR /workspace/backend
-RUN useradd --system --create-home resolveai
+RUN useradd --system --create-home resolveai && install -d -o resolveai /telemetry
 COPY --from=dependencies /workspace/backend/.venv ./.venv
 COPY backend/app ./app
 COPY backend/alembic.ini .
