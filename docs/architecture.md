@@ -1,6 +1,15 @@
 # ResolveAI architecture
 
-This is the Module 0 design. Endpoints, tables and algorithms below are implementation contracts for later modules.
+This document describes the target design and tracks the implemented foundation by module.
+
+## Module 1 implementation
+
+- FastAPI creates the SQLAlchemy pool and Redis client inside its lifespan. The liveness route is independent of these connections. Readiness runs a pgvector query and a Redis ping concurrently with a deadline and at most one in-flight check per dependency. `GET /api/v1/status` returns the service name and API version.
+- Compose starts PostgreSQL and Redis, runs an Alembic migration to enable `vector`, then starts the API and a JSON-only Celery worker. The PostgreSQL volume persists across restarts. Application-domain tables arrive with their owning modules.
+- Next.js renders both dashboard routes with a server-side, uncached call to `/health/ready`. The UI distinguishes an unreachable API from a responding API with unavailable dependencies.
+- The testbed runs a checkout service and two dependency simulators on a private Compose network. Its seeded runner exercises baseline, expiring fault, and recovery phases. Distributed telemetry and scenario dataset generation arrive with the telemetry and detection modules.
+
+See the [infrastructure guide](../infra/README.md) for local configuration and verification.
 
 ## Components and ownership
 

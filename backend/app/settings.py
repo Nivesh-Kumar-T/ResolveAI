@@ -1,0 +1,43 @@
+from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import Field, RedisDsn, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
+
+ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=ROOT_ENV_FILE,
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+
+    app_env: Literal["development", "test", "production"] = "development"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    postgres_host: str = Field(default="127.0.0.1", min_length=1)
+    postgres_port: int = Field(default=5432, ge=1, le=65535)
+    postgres_db: str = Field(default="resolveai", min_length=1)
+    postgres_user: str = Field(default="resolveai", min_length=1)
+    postgres_password: SecretStr = Field(min_length=1)
+    redis_url: RedisDsn = Field(default=RedisDsn("redis://127.0.0.1:6379/0"), repr=False)
+
+    @model_validator(mode="after")
+    def validate_environment(self) -> Self:
+        if self.app_env == "production" and self.postgres_password.get_secret_value() == "change-me-local":
+            raise ValueError("Set a PostgreSQL password for production")
+        return self
+
+    @property
+    def database_url(self) -> URL:
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )

@@ -4,7 +4,81 @@ ResolveAI is a 2027 AIML portfolio project for investigating incidents in a dist
 
 ## Project status
 
-Module 0 defines the architecture, delivery plan and Git workflow. The repository currently contains documentation and ignore rules. Application setup and executable demonstrations begin in the next module.
+Module 1 provides a working development scaffold. The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The optional testbed simulates a checkout calling inventory and payment services. Telemetry aggregation, incident detection and investigations are planned in later modules.
+
+## Start locally
+
+Run these commands from the repository root with Docker running in Linux container mode and Docker Compose v2 or later available. Windows can use Docker Desktop.
+
+```powershell
+.\scripts\dev.ps1
+```
+
+The PowerShell script copies `.env.example` to `.env` if needed, builds the images, runs migrations and waits for the services. Both PowerShell and Bash can issue the Compose commands directly.
+
+```powershell
+Copy-Item .env.example .env    # Run once, if .env does not yet exist
+docker compose up --build --wait
+```
+
+In Bash, use `test -f .env || cp .env.example .env` for the first step.
+
+If a host port is already in use, change the relevant port in `.env` and rerun the command. For example, `POSTGRES_PORT=15432` publishes the database on port 15432 while containers continue to connect to port 5432 internally.
+
+- Dashboard at [http://localhost:3000](http://localhost:3000).
+- OpenAPI at [http://localhost:8000/docs](http://localhost:8000/docs).
+- `/health/live` checks that the API process responds. `/health/ready` checks PostgreSQL, including the vector type, and Redis. It returns HTTP 503 with per-component status when a dependency is unavailable.
+- `/api/v1/status` confirms the versioned API is mounted.
+
+```powershell
+docker compose ps -a
+Invoke-RestMethod http://localhost:8000/health/ready
+docker compose --profile test run --build --rm smoke
+```
+
+The migration container should show exit code `0`, and readiness should report `ready` with both components `up`. The smoke suite checks the real migration and vector operator, API endpoints, and health rendering on both dashboard pages. The Compose worker health check verifies Celery can respond over Redis. `docker compose --profile test --profile testbed down` stops the stack while keeping the database volume. On Windows, use `.\scripts\dev.ps1 -Mode Test` or `.\scripts\dev.ps1 -Mode Down` as equivalents.
+
+## Run a testbed scenario
+
+```powershell
+docker compose --profile testbed run --build --rm scenario --fault error --target payment --seed 42 --verify
+```
+
+The command starts the three private services and prints measured request durations and HTTP status codes for baseline, fault, and recovery. Expect `200`, `502`, then `200` for the error scenario. Use `--fault outage` for a simulated dependency `503` or `--fault latency` for a bounded delay. Run one scenario at a time. The fault expires automatically, and no testbed ports are published.
+
+## Develop on the host
+
+For faster API and frontend edits, install Python 3.12 or 3.13, uv 0.13.12, and Node.js 24 with npm. Use the same root `.env` template and leave the application ports free before starting host processes.
+
+```powershell
+docker compose up -d --wait db redis
+Push-Location backend
+uv sync --locked
+uv run --locked alembic upgrade head
+uv run --locked pytest -m "not integration and not smoke"
+uv run --locked uvicorn app.main:create_app --factory --host 127.0.0.1 --reload --no-access-log
+```
+
+In another shell from the repository root, start the frontend.
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+The frontend defaults to `http://127.0.0.1:8000` and accepts a server-only `API_BASE_URL` override. Run `npm run typecheck` and `npm run build` from `frontend` to validate the production build. Containerize Celery on Windows. For port overrides and a host-side integration test command, see the [infrastructure guide](infra/README.md).
+
+## Repository layout
+
+| Directory | Purpose |
+| --- | --- |
+| `backend/` | API, settings, persistence, migrations, and worker configuration |
+| `frontend/` | Next.js dashboard and UI components |
+| `services/` | Private checkout, inventory, and payment simulators |
+| `ml/`, `evaluation/`, `data/` | Future ML and evaluation entry points and conventions for local datasets |
+| `infra/`, `scripts/` | Infrastructure reference and repeatable development commands |
+| `docs/`, `tests/` | Architecture and learning guides, plus unit, integration, and smoke tests |
 
 ## Planned workflow
 

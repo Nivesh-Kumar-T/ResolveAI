@@ -15,7 +15,7 @@ Each module builds on the previous ones. Acceptance criteria are planned checks.
 
 ## Reproducibility
 
-Introduce executable commands with the modules that own them. Module 1 will introduce the Compose entry point. Module 3 will introduce commands for generating telemetry datasets, training on CPU, evaluating held-out runs and performing inference. Module 4 will introduce the model bootstrap and retrieval evaluation commands. Module 7 will consolidate end-to-end evaluation.
+Introduce executable commands with the modules that own them. Module 1 provides the Compose and testbed entry points in the [README](../README.md). Module 3 will introduce commands for generating telemetry datasets, training on CPU, evaluating held-out runs and performing inference. Module 4 will introduce the model bootstrap and retrieval evaluation commands. Module 7 will consolidate end-to-end evaluation.
 
 Keep a small set of synthetic test fixtures in source control and write generated data, trained models and evaluation outputs under the ignored directories described in [the architecture](architecture.md) and [.gitignore](../.gitignore). Keep metric results tied to an evaluation manifest. Choose quality thresholds on validation data and freeze them before held-out scoring.
 

@@ -1,0 +1,34 @@
+FROM python:3.12.16-slim-bookworm AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /workspace/backend
+RUN pip install --no-cache-dir uv==0.13.12
+COPY backend/pyproject.toml backend/uv.lock ./
+
+FROM base AS dependencies
+RUN uv sync --locked --no-dev
+
+FROM python:3.12.16-slim-bookworm AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    PATH="/workspace/backend/.venv/bin:$PATH" PYTHONPATH="/workspace"
+WORKDIR /workspace/backend
+RUN useradd --system --create-home resolveai
+COPY --from=dependencies /workspace/backend/.venv ./.venv
+COPY backend/app ./app
+COPY backend/alembic.ini .
+COPY backend/migrations ./migrations
+COPY services /workspace/services
+COPY scripts/scenario.py /workspace/run_scenario.py
+USER resolveai
+EXPOSE 8000
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+
+FROM base AS test
+ENV PATH="/workspace/backend/.venv/bin:$PATH"
+RUN uv sync --locked
+COPY backend/app ./app
+COPY backend/alembic.ini .
+COPY backend/migrations ./migrations
+COPY services /workspace/services
+COPY tests /workspace/tests
+CMD ["pytest"]
