@@ -18,6 +18,8 @@ Quick uses one seed and six requests per phase. Benchmark defaults to three seed
 
 Use `--scenarios healthy database timeout` to select a subset, `--seed` repeatably to select seeds, or `--requests` to set requests per phase. Saturation and cascade use a minimum burst of four and eight requests respectively. The seed controls item selection and scenario order. IDs, timestamps, and durations are measured or generated at runtime.
 
+Pass `--ingest` to upload the published inference files to the running application API. See the [telemetry guide](telemetry.md) for setup, retries, queries and retention.
+
 ```powershell
 docker compose --profile testbed run --rm scenario --fault timeout --seed 42 --verify
 ```

@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, RedisDsn, SecretStr, model_validator
+from pydantic import Field, RedisDsn, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -24,6 +24,17 @@ class Settings(BaseSettings):
     postgres_user: str = Field(default="resolveai", min_length=1)
     postgres_password: SecretStr = Field(min_length=1)
     redis_url: RedisDsn = Field(default=RedisDsn("redis://127.0.0.1:6379/0"), repr=False)
+    telemetry_api_token: SecretStr | None = Field(default=None, min_length=24)
+    telemetry_log_retention_days: int = Field(default=14, ge=1, le=3650)
+    telemetry_metric_retention_days: int = Field(default=30, ge=1, le=3650)
+    telemetry_trace_retention_days: int = Field(default=14, ge=1, le=3650)
+    telemetry_receipt_retention_days: int = Field(default=30, ge=1, le=3650)
+    telemetry_error_retention_days: int = Field(default=7, ge=1, le=3650)
+
+    @field_validator("telemetry_api_token", mode="before")
+    @classmethod
+    def unset_empty_token(cls, value):
+        return None if value == "" else value
 
     @model_validator(mode="after")
     def validate_environment(self) -> Self:

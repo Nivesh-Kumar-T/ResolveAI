@@ -4,7 +4,7 @@ ResolveAI is a 2027 AIML portfolio project for investigating incidents in a dist
 
 ## Project status
 
-The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. Module 2 adds a private API gateway, order service and simulated payment service, plus reproducible generation of labelled telemetry.
+The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The private API gateway, order service and simulated payment service generate labelled telemetry. Module 3 ingests logs, samples and spans into PostgreSQL and exposes search and ingestion diagnostics.
 
 ## Start locally
 
@@ -47,6 +47,8 @@ docker compose --profile testbed run --rm scenario --mode benchmark --seed 42 --
 
 Each command starts or checks the testbed services, runs seeded traffic through the three services, verifies the expected fault outcomes and publishes datasets under `data/generated/`. Inference files and training labels have separate manifests and directories. The [testbed guide](docs/testbed.md) covers individual scenarios, signal formats, testing, recovery and cleanup.
 
+To store a scenario's inference telemetry in PostgreSQL and query it, use the [telemetry ingestion guide](docs/telemetry.md).
+
 ## Develop on the host
 
 For faster API and frontend edits, install Python 3.12 or 3.13, uv 0.13.12, and Node.js 24 with npm. Use the same root `.env` template and leave the application ports free before starting host processes.
@@ -56,7 +58,7 @@ docker compose up -d --wait db redis
 Push-Location backend
 uv sync --locked
 uv run --locked alembic upgrade head
-uv run --locked pytest -m "not integration and not smoke and not testbed"
+uv run --locked pytest -m "not integration and not smoke and not testbed and not telemetry"
 uv run --locked uvicorn app.main:create_app --factory --host 127.0.0.1 --reload --no-access-log
 ```
 

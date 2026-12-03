@@ -37,6 +37,10 @@ x-testbed-environment: &testbed_environment
   TESTBED_LOCAL: "1"
   TESTBED_TELEMETRY_DIR: /telemetry
 
+x-telemetry-client: &telemetry_client
+  TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
+  TELEMETRY_API_URL: http://api:8000
+
 services:
   db:
     image: pgvector/pgvector:0.8.1-pg17
@@ -74,7 +78,15 @@ services:
 
   api:
     <<: *backend
-    environment: *backend_environment
+    networks: [default, telemetry]
+    environment:
+      <<: *backend_environment
+      TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
+      TELEMETRY_LOG_RETENTION_DAYS: ${TELEMETRY_LOG_RETENTION_DAYS:-14}
+      TELEMETRY_METRIC_RETENTION_DAYS: ${TELEMETRY_METRIC_RETENTION_DAYS:-30}
+      TELEMETRY_TRACE_RETENTION_DAYS: ${TELEMETRY_TRACE_RETENTION_DAYS:-14}
+      TELEMETRY_RECEIPT_RETENTION_DAYS: ${TELEMETRY_RECEIPT_RETENTION_DAYS:-30}
+      TELEMETRY_ERROR_RETENTION_DAYS: ${TELEMETRY_ERROR_RETENTION_DAYS:-7}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
@@ -222,7 +234,8 @@ services:
   scenario:
     <<: *backend
     profiles: [testbed]
-    networks: [testbed]
+    networks: [testbed, telemetry]
+    environment: *telemetry_client
     user: "0:0"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -238,8 +251,60 @@ services:
       prometheus:
         condition: service_started
 
+  telemetry-import:
+    <<: *backend
+    profiles: [testbed]
+    networks: [testbed, telemetry]
+    environment: *telemetry_client
+    volumes:
+      - ./data/generated/inference:/datasets/inference:ro
+    entrypoint: [python, -m, services.telemetry_upload]
+    depends_on:
+      api:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+
+  telemetry-collector:
+    image: otel/opentelemetry-collector:0.143.0
+    profiles: [testbed]
+    networks: [telemetry]
+    environment:
+      TELEMETRY_AUTHORIZATION: "Bearer ${TELEMETRY_API_TOKEN:-}"
+    command: [--config=/etc/resolveai/collector.yml]
+    volumes:
+      - ./infra/otel-collector.yml:/etc/resolveai/collector.yml:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+  telemetry-check:
+    profiles: [testbed]
+    networks: [testbed, telemetry]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: test
+    environment:
+      <<: *telemetry_client
+      RESOLVEAI_RUN_TELEMETRY: "1"
+    volumes:
+      - testbed_telemetry:/telemetry:ro
+    command: [pytest, -m, telemetry]
+    depends_on:
+      gateway:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      telemetry-collector:
+        condition: service_started
+      prometheus:
+        condition: service_started
+
 networks:
   testbed:
+    internal: true
+  telemetry:
     internal: true
 
 volumes:

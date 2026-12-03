@@ -15,6 +15,7 @@ import httpx2
 from services.contracts import PRICES, ROLES
 from services.dataset import INFERENCE_FILES, collect_telemetry, metric_interval, parse_metrics, publish, telemetry_offsets
 from services.faults import FAULTS_BY_ROLE
+from services.telemetry_upload import upload_dataset
 
 SCENARIOS = {
     "healthy": None,
@@ -197,6 +198,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, action="append", help="repeat for multiple seeds")
     parser.add_argument("--requests", type=int, help="requests per phase")
     parser.add_argument("--recover", action="store_true", help="clear all faults and check readiness")
+    parser.add_argument("--ingest", action="store_true", help="import the published inference dataset into PostgreSQL")
     parser.add_argument("--verify", action="store_true", help="retained for existing commands; verification is automatic")
     args = parser.parse_args()
     if args.target and (not args.fault or args.fault not in FAULTS_BY_ROLE[args.target]):
@@ -235,6 +237,11 @@ async def run(args: argparse.Namespace) -> None:
         progress("dataset_published", dataset_id=dataset_id, episodes=len(episodes))
         print(json.dumps({"dataset_id": dataset_id, "episodes": len(episodes),
                           "files": {name: len(rows) for name, rows in signals.items()}}))
+        if args.ingest:
+            receipt = await asyncio.to_thread(upload_dataset, dataset_id, INFERENCE)
+            progress("dataset_ingested", dataset_id=dataset_id, **receipt)
+            if receipt["rejected"]:
+                raise RuntimeError("Some telemetry records were rejected. See the ingestion error API.")
 
 
 def main() -> None:

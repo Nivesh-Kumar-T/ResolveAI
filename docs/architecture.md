@@ -14,6 +14,12 @@ This document describes the target design and tracks the implemented foundation 
 - OpenTelemetry records request, downstream and database spans. Prometheus scrapes the SDK-exported counters, gauges and histograms. The local span and request-log files share correlation and trace IDs.
 - A seeded runner measures counter deltas around baseline, fault and recovery windows and publishes correlated JSONL signals. Scenario labels, seeds and fault-control timelines live in a separate runner-only mount. See the [testbed guide](testbed.md).
 
+## Module 3 implementation
+
+- A dedicated ingestion layer accepts JSONL, Prometheus query responses, and Collector-compatible OTLP/HTTP. It normalizes UTC timestamps, removes sensitive fields, and writes separate PostgreSQL log, metric and trace rows.
+- Ingestion uses one transaction for the batch receipt, signal rows and sanitized dead letters. Unique identities make replays safe. A private network connects the application API, Collector, and inference-only importer.
+- The telemetry API supports filtered, cursor-paginated queries and receipt statistics. The retention command applies per-signal policies. See the [telemetry guide](telemetry.md).
+
 See the [infrastructure guide](../infra/README.md) for local configuration and verification.
 
 ## Components and ownership

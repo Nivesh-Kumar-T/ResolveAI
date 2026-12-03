@@ -86,7 +86,12 @@ def configure_http(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, error: HTTPException) -> JSONResponse:
-        messages = {404: "Resource not found.", 405: "Method not allowed."}
+        messages = {
+            400: "Invalid request payload.", 401: "Authentication required.",
+            404: "Resource not found.", 405: "Method not allowed.",
+            413: "Payload or record limit exceeded.", 415: "Unsupported payload encoding or media type.",
+            422: "Invalid request parameters.", 503: "Service temporarily unavailable.",
+        }
         return error_response(
             request, error.status_code, f"http_{error.status_code}",
             messages.get(error.status_code, "Request could not be completed."), headers=error.headers,
