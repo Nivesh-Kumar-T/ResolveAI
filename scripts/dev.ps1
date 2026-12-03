@@ -15,9 +15,9 @@ try {
     }
     switch ($Mode) {
         'Up' { docker compose up --build --wait }
-        'Config' { docker compose --profile test --profile testbed config --quiet }
+        'Config' { docker compose --profile test --profile testbed --profile ml config --quiet }
         'Test' { docker compose --profile test run --build --rm smoke }
-        'Down' { docker compose --profile test --profile testbed down }
+        'Down' { docker compose --profile test --profile testbed --profile ml down }
     }
     if ($LASTEXITCODE -ne 0) { throw "Docker Compose exited with code $LASTEXITCODE." }
 }

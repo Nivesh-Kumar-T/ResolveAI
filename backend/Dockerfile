@@ -18,6 +18,7 @@ COPY backend/app ./app
 COPY backend/alembic.ini .
 COPY backend/migrations ./migrations
 COPY services /workspace/services
+COPY ml /workspace/ml
 COPY scripts/scenario.py /workspace/run_scenario.py
 USER resolveai
 EXPOSE 8000
@@ -30,5 +31,6 @@ COPY backend/app ./app
 COPY backend/alembic.ini .
 COPY backend/migrations ./migrations
 COPY services /workspace/services
+COPY ml /workspace/ml
 COPY tests /workspace/tests
 CMD ["pytest"]

@@ -86,10 +86,14 @@ async def snapshot(client: httpx2.AsyncClient) -> dict[str, dict[str, float]]:
 
 async def generate_traffic(
     client: httpx2.AsyncClient, rng: Random, run_id: str, count: int, concurrency: int,
+    phase_seconds: float = 0,
 ) -> list[dict]:
     slots = asyncio.Semaphore(concurrency)
+    waves = (count + concurrency - 1) // concurrency
 
-    async def submit(item: str) -> dict:
+    async def submit(item: str, index: int) -> dict:
+        if phase_seconds:
+            await asyncio.sleep((index // concurrency) * phase_seconds / waves)
         order_id, correlation_id = str(uuid4()), str(uuid4())
         async with slots:
             started_ns, start = time_ns(), perf_counter()
@@ -103,7 +107,7 @@ async def generate_traffic(
                 "duration_ms": round((perf_counter() - start) * 1000, 3),
             }
 
-    return await asyncio.gather(*(submit(rng.choice(tuple(PRICES))) for _ in range(count)))
+    return await asyncio.gather(*(submit(rng.choice(tuple(PRICES)), index) for index in range(count)))
 
 
 def verify_outcome(mode: str, rows: list[dict], metric_rows: list[dict], target: str | None) -> None:
@@ -124,7 +128,7 @@ def verify_outcome(mode: str, rows: list[dict], metric_rows: list[dict], target:
 
 async def run_episode(
     client: httpx2.AsyncClient, seed: int, mode: str, target: str | None,
-    count: int, signals: dict[str, list[dict]],
+    count: int, signals: dict[str, list[dict]], phase_seconds: float = 0,
 ) -> dict:
     run_id = str(uuid4())
     rng = Random(f"{seed}:{mode}")
@@ -138,7 +142,9 @@ async def run_episode(
         start_ns = time_ns()
         size = max(8, count) if workload == "cascade" else max(4, count) if workload == "saturation" else count
         concurrency = 8 if workload == "cascade" else 4 if workload == "saturation" else min(4, count)
-        requests = await generate_traffic(client, rng, run_id, size, concurrency)
+        if phase_seconds and workload not in ("cascade", "saturation"):
+            concurrency = min(concurrency, 2)
+        requests = await generate_traffic(client, rng, run_id, size, concurrency, phase_seconds)
         traffic_end_ns = time_ns()
         if workload in ("timeout", "cascade"):
             # The payment handler can finish after the calling service's timeout.
@@ -197,6 +203,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--target", choices=ROLES, help="override the target for a single --fault")
     parser.add_argument("--seed", type=int, action="append", help="repeat for multiple seeds")
     parser.add_argument("--requests", type=int, help="requests per phase")
+    parser.add_argument("--phase-seconds", type=float, default=0, help="spread traffic waves across this many seconds")
     parser.add_argument("--recover", action="store_true", help="clear all faults and check readiness")
     parser.add_argument("--ingest", action="store_true", help="import the published inference dataset into PostgreSQL")
     parser.add_argument("--verify", action="store_true", help="retained for existing commands; verification is automatic")
@@ -209,6 +216,8 @@ def parse_args() -> argparse.Namespace:
         args.requests = 6 if args.mode == "quick" else 24
     if not 2 <= args.requests <= 48 or len(args.seeds) * len(args.scenarios) * args.requests > 2500:
         parser.error("Use 2 to 48 requests per phase and at most 2500 requests per phase across the matrix")
+    if not 0 <= args.phase_seconds <= 4:
+        parser.error("--phase-seconds must be between 0 and 4")
     return args
 
 
@@ -229,10 +238,13 @@ async def run(args: argparse.Namespace) -> None:
             modes = args.scenarios.copy()
             Random(seed).shuffle(modes)
             for mode in modes:
-                episodes.append(await run_episode(client, seed, mode, args.target or SCENARIOS[mode], args.requests, signals))
+                episodes.append(await run_episode(
+                    client, seed, mode, args.target or SCENARIOS[mode], args.requests, signals, args.phase_seconds,
+                ))
         publish(INFERENCE, GROUND_TRUTH, dataset_id, signals, episodes, {
             "mode": args.mode, "seeds": args.seeds, "scenarios": args.scenarios,
             "requests_per_phase": args.requests, "fault_ttl_seconds": FAULT_TTL,
+            "phase_seconds": args.phase_seconds,
         }, created_ns)
         progress("dataset_published", dataset_id=dataset_id, episodes=len(episodes))
         print(json.dumps({"dataset_id": dataset_id, "episodes": len(episodes),

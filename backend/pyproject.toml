@@ -7,6 +7,7 @@ dependencies = [
     "celery[redis]==5.7.0",
     "fastapi==0.165.0",
     "httpx2==2.17.0",
+    "numpy==2.5.5",
     "opentelemetry-api==1.45.3",
     "opentelemetry-exporter-prometheus==0.66b3",
     "opentelemetry-proto==1.45.3",
@@ -22,7 +23,8 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest==9.2.0"]
+dev = ["pytest==9.2.0", {include-group = "ml"}]
+ml = ["scikit-learn==1.9.1", "matplotlib==3.11.2"]
 
 [tool.uv]
 package = false
@@ -36,4 +38,5 @@ markers = [
     "smoke: verifies the deployed Compose API and frontend",
     "testbed: requires the private Compose order testbed and Prometheus",
     "telemetry: requires the private testbed, Collector and a migrated telemetry API",
+    "ml_integration: requires PostgreSQL and a configured Module 4 model",
 ]

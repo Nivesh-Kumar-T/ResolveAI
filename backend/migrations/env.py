@@ -1,11 +1,11 @@
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from app import telemetry_models, testbed_schema
+from app import ml_models, telemetry_models, testbed_schema
 from app.settings import Settings
 
 url = Settings().database_url
-target_metadata = telemetry_models.Base.metadata  # Testbed tables also register on this metadata.
+target_metadata = telemetry_models.Base.metadata  # Testbed and detector tables register here too.
 
 if context.is_offline_mode():
     context.configure(url=url, target_metadata=target_metadata, literal_binds=True)

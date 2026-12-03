@@ -20,6 +20,12 @@ This document describes the target design and tracks the implemented foundation 
 - Ingestion uses one transaction for the batch receipt, signal rows and sanitized dead letters. Unique identities make replays safe. A private network connects the application API, Collector, and inference-only importer.
 - The telemetry API supports filtered, cursor-paginated queries and receipt statistics. The retention command applies per-signal policies. See the [telemetry guide](telemetry.md).
 
+## Module 4 implementation
+
+- The offline CPU pipeline generates paced testbed episodes when needed, extracts trailing service windows, and compares static thresholds, rolling MAD, and a healthy-only Isolation Forest on chronological episode groups.
+- Versioned JSON tree artifacts and preprocessing are verified before an atomic promotion. Deployment mounts exclude the training reports and ground truth. Validation chooses settings and the held-out split produces metrics and plots.
+- Celery Beat schedules database-backed scoring. A watermark and unique service/window key make replays safe. PostgreSQL groups adjacent anomalies by dependency family. The versioned API exposes model status, anomalies, and incidents. See the [ML guide](ml.md).
+
 See the [infrastructure guide](../infra/README.md) for local configuration and verification.
 
 ## Components and ownership

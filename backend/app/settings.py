@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     telemetry_trace_retention_days: int = Field(default=14, ge=1, le=3650)
     telemetry_receipt_retention_days: int = Field(default=30, ge=1, le=3650)
     telemetry_error_retention_days: int = Field(default=7, ge=1, le=3650)
+    ml_artifact_root: Path = ROOT_ENV_FILE.parent / "artifacts" / "models"
+    ml_model_version: str | None = None
+    ml_inference_interval_seconds: int = Field(default=15, ge=5, le=3600)
+    ml_late_arrival_seconds: int = Field(default=30, ge=0, le=600)
+    ml_lookback_seconds: int = Field(default=600, ge=15, le=86400)
+    ml_incident_gap_seconds: int = Field(default=15, ge=1, le=3600)
 
     @field_validator("telemetry_api_token", mode="before")
     @classmethod

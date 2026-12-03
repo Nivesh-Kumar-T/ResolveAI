@@ -41,6 +41,14 @@ x-telemetry-client: &telemetry_client
   TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
   TELEMETRY_API_URL: http://api:8000
 
+x-ml-environment: &ml_environment
+  ML_ARTIFACT_ROOT: /models
+  ML_MODEL_VERSION: ${ML_MODEL_VERSION:-}
+  ML_INFERENCE_INTERVAL_SECONDS: ${ML_INFERENCE_INTERVAL_SECONDS:-15}
+  ML_LATE_ARRIVAL_SECONDS: ${ML_LATE_ARRIVAL_SECONDS:-30}
+  ML_LOOKBACK_SECONDS: ${ML_LOOKBACK_SECONDS:-600}
+  ML_INCIDENT_GAP_SECONDS: ${ML_INCIDENT_GAP_SECONDS:-15}
+
 services:
   db:
     image: pgvector/pgvector:0.8.1-pg17
@@ -80,13 +88,15 @@ services:
     <<: *backend
     networks: [default, telemetry]
     environment:
-      <<: *backend_environment
+      <<: [*backend_environment, *ml_environment]
       TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
       TELEMETRY_LOG_RETENTION_DAYS: ${TELEMETRY_LOG_RETENTION_DAYS:-14}
       TELEMETRY_METRIC_RETENTION_DAYS: ${TELEMETRY_METRIC_RETENTION_DAYS:-30}
       TELEMETRY_TRACE_RETENTION_DAYS: ${TELEMETRY_TRACE_RETENTION_DAYS:-14}
       TELEMETRY_RECEIPT_RETENTION_DAYS: ${TELEMETRY_RECEIPT_RETENTION_DAYS:-30}
       TELEMETRY_ERROR_RETENTION_DAYS: ${TELEMETRY_ERROR_RETENTION_DAYS:-7}
+    volumes:
+      - ./artifacts/models:/models:ro
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
@@ -102,7 +112,10 @@ services:
 
   worker:
     <<: *backend
-    environment: *backend_environment
+    environment:
+      <<: [*backend_environment, *ml_environment]
+    volumes:
+      - ./artifacts/models:/models:ro
     command: [celery, --app, "app.worker_entrypoint:celery_app", worker, --concurrency, "1", --loglevel, INFO]
     depends_on:
       migrate:
@@ -114,6 +127,16 @@ services:
       interval: 10s
       timeout: 7s
       retries: 8
+
+  beat:
+    <<: *backend
+    profiles: [ml]
+    environment:
+      <<: [*backend_environment, *ml_environment]
+    command: [celery, --app, "app.worker_entrypoint:celery_app", beat, --loglevel, INFO, --schedule, /tmp/resolveai-ml-beat]
+    depends_on:
+      worker:
+        condition: service_healthy
 
   frontend:
     build: ./frontend

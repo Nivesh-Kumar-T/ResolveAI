@@ -14,5 +14,13 @@ def create_celery(settings: Settings | None = None) -> Celery:
         enable_utc=True,
         timezone="UTC",
         worker_hijack_root_logger=False,
+        include=["app.ml_tasks"],
+        beat_schedule={
+            "score-telemetry": {
+                "task": "resolveai.ml.score",
+                "schedule": configuration.ml_inference_interval_seconds,
+                "options": {"expires": configuration.ml_inference_interval_seconds},
+            },
+        },
     )
     return worker
