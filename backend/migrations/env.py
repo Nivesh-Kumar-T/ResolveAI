@@ -1,7 +1,7 @@
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from app import ml_models, telemetry_models, testbed_schema
+from app import knowledge_models, ml_models, telemetry_models, testbed_schema
 from app.settings import Settings
 
 url = Settings().database_url

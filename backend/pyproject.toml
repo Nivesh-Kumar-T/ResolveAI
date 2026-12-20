@@ -12,6 +12,8 @@ dependencies = [
     "opentelemetry-exporter-prometheus==0.66b3",
     "opentelemetry-proto==1.45.3",
     "opentelemetry-sdk==1.45.3",
+    "pgvector==0.4.1",
+    "pypdf==6.4.0",
     "prometheus-client==0.26.0",
     "protobuf==7.36.2",
     "psycopg[binary]==3.3.9",
@@ -25,9 +27,18 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest==9.2.0", {include-group = "ml"}]
 ml = ["scikit-learn==1.9.1", "matplotlib==3.11.2"]
+knowledge = ["sentence-transformers==5.1.2", "torch==2.8.0"]
 
 [tool.uv]
 package = false
+
+[tool.uv.sources]
+torch = [{index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'"}]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["../tests"]
@@ -39,4 +50,5 @@ markers = [
     "testbed: requires the private Compose order testbed and Prometheus",
     "telemetry: requires the private testbed, Collector and a migrated telemetry API",
     "ml_integration: requires PostgreSQL and a configured Module 4 model",
+    "knowledge_integration: requires PostgreSQL and knowledge indexing",
 ]

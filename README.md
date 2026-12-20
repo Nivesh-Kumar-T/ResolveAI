@@ -57,6 +57,10 @@ uv run --locked --project backend python -m ml.pipeline --mode quick
 
 The pipeline automatically prepares real testbed data when needed. See the [ML guide](docs/ml.md) for full mode, reports, and scheduled inference.
 
+## Knowledge base
+
+Start the dedicated indexing worker with `docker compose --profile knowledge up --build --wait api worker knowledge-worker`. See the [knowledge guide](docs/knowledge.md) for ingestion, source licensing, seeding, configuration and verification.
+
 ## Develop on the host
 
 For faster API and frontend edits, install Python 3.12 or 3.13, uv 0.13.12, and Node.js 24 with npm. Use the same root `.env` template and leave the application ports free before starting host processes.
@@ -66,7 +70,7 @@ docker compose up -d --wait db redis
 Push-Location backend
 uv sync --locked
 uv run --locked alembic upgrade head
-uv run --locked pytest -m "not integration and not smoke and not testbed and not telemetry and not ml_integration"
+uv run --locked pytest -m "not integration and not smoke and not testbed and not telemetry and not ml_integration and not knowledge_integration"
 uv run --locked uvicorn app.main:create_app --factory --host 127.0.0.1 --reload --no-access-log
 ```
 

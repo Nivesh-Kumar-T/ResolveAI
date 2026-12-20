@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     ml_lookback_seconds: int = Field(default=600, ge=15, le=86400)
     ml_incident_gap_seconds: int = Field(default=15, ge=1, le=3600)
 
+    kb_max_upload_bytes: int = Field(default=5_000_000, ge=1024, le=20_000_000)
+    kb_chunk_size: int = Field(default=384, ge=32, le=510)
+    kb_overlap: int = Field(default=64, ge=0, le=509)
+
     @field_validator("telemetry_api_token", mode="before")
     @classmethod
     def unset_empty_token(cls, value):
@@ -46,6 +50,8 @@ class Settings(BaseSettings):
     def validate_environment(self) -> Self:
         if self.app_env == "production" and self.postgres_password.get_secret_value() == "change-me-local":
             raise ValueError("Set a PostgreSQL password for production")
+        if self.kb_overlap >= self.kb_chunk_size:
+            raise ValueError("KB overlap must be smaller than chunk size")
         return self
 
     @property

@@ -41,6 +41,11 @@ x-telemetry-client: &telemetry_client
   TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
   TELEMETRY_API_URL: http://api:8000
 
+x-kb-environment: &kb_environment
+  KB_MAX_UPLOAD_BYTES: ${KB_MAX_UPLOAD_BYTES:-5000000}
+  KB_CHUNK_SIZE: ${KB_CHUNK_SIZE:-384}
+  KB_OVERLAP: ${KB_OVERLAP:-64}
+
 x-ml-environment: &ml_environment
   ML_ARTIFACT_ROOT: /models
   ML_MODEL_VERSION: ${ML_MODEL_VERSION:-}
@@ -88,7 +93,7 @@ services:
     <<: *backend
     networks: [default, telemetry]
     environment:
-      <<: [*backend_environment, *ml_environment]
+      <<: [*backend_environment, *ml_environment, *kb_environment]
       TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
       TELEMETRY_LOG_RETENTION_DAYS: ${TELEMETRY_LOG_RETENTION_DAYS:-14}
       TELEMETRY_METRIC_RETENTION_DAYS: ${TELEMETRY_METRIC_RETENTION_DAYS:-30}
@@ -113,10 +118,10 @@ services:
   worker:
     <<: *backend
     environment:
-      <<: [*backend_environment, *ml_environment]
+      <<: [*backend_environment, *ml_environment, *kb_environment]
     volumes:
       - ./artifacts/models:/models:ro
-    command: [celery, --app, "app.worker_entrypoint:celery_app", worker, --concurrency, "1", --loglevel, INFO]
+    command: [celery, --app, "app.worker_entrypoint:celery_app", worker, --queues, celery, --concurrency, "1", --loglevel, INFO]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -128,11 +133,29 @@ services:
       timeout: 7s
       retries: 8
 
+  knowledge-worker:
+    profiles: [knowledge]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: knowledge
+    environment:
+      <<: [*backend_environment, *kb_environment]
+      HF_HOME: /home/resolveai/.cache/huggingface
+    volumes:
+      - knowledge_cache:/home/resolveai/.cache/huggingface
+    command: [celery, --app, "app.worker_entrypoint:celery_app", worker, --queues, knowledge, --concurrency, "1", --loglevel, INFO]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
   beat:
     <<: *backend
     profiles: [ml]
     environment:
-      <<: [*backend_environment, *ml_environment]
+      <<: [*backend_environment, *ml_environment, *kb_environment]
     command: [celery, --app, "app.worker_entrypoint:celery_app", beat, --loglevel, INFO, --schedule, /tmp/resolveai-ml-beat]
     depends_on:
       worker:
@@ -334,3 +357,4 @@ volumes:
   postgres_data:
   testbed_postgres:
   testbed_telemetry:
+  knowledge_cache:

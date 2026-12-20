@@ -14,7 +14,8 @@ def create_celery(settings: Settings | None = None) -> Celery:
         enable_utc=True,
         timezone="UTC",
         worker_hijack_root_logger=False,
-        include=["app.ml_tasks"],
+        include=["app.ml_tasks", "app.knowledge_tasks"],
+        task_routes={"resolveai.knowledge.index": {"queue": "knowledge"}},
         beat_schedule={
             "score-telemetry": {
                 "task": "resolveai.ml.score",

@@ -1,0 +1,111 @@
+﻿"""Operator-only knowledge ingestion and indexing status APIs."""
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from kombu.exceptions import OperationalError
+from pydantic import HttpUrl
+from sqlalchemy import select
+
+from app.knowledge_models import documents, versions
+from app.knowledge_store import accept, remove
+from app.knowledge_tasks import TASK
+from app.telemetry_api import authorize
+from app.worker import create_celery
+
+router = APIRouter(prefix="/api/v1", tags=["knowledge"], dependencies=[Depends(authorize)])
+SourceKey = Annotated[str, Query(min_length=1, max_length=500)]
+Filename = Annotated[str, Query(min_length=1, max_length=255)]
+License = Annotated[str, Query(min_length=1, max_length=160)]
+PUBLIC_VERSION = [c for c in versions.c if c.name != "payload"]
+
+
+async def upload(request: Request, source_key: str, filename: str, license: str,
+                 source_url: HttpUrl | None, document_id: UUID | None = None):
+    settings = request.app.state.settings
+    if request.headers.get("content-encoding", "identity") != "identity":
+        raise HTTPException(415)
+    if request.headers.get("content-type", "").split(";")[0] not in {
+        "application/octet-stream", "application/pdf", "text/plain", "text/markdown",
+        "text/html", "application/json",
+    }:
+        raise HTTPException(415)
+    payload = bytearray()
+    async for block in request.stream():
+        if len(payload) + len(block) > settings.kb_max_upload_bytes:
+            raise HTTPException(413)
+        payload.extend(block)
+    try:
+        result = await run_in_threadpool(accept, request.app.state.engine, settings, source_key, filename,
+                                        bytes(payload), license, str(source_url) if source_url else None, document_id)
+    except (ValueError, UnicodeError):
+        raise HTTPException(400)
+    except LookupError:
+        raise HTTPException(404)
+    if result["status"] == "queued":
+        def dispatch():
+            with create_celery(settings) as celery:
+                celery.send_task(TASK, args=[str(result["id"])], retry=False)
+        try:
+            await run_in_threadpool(dispatch)
+        except OperationalError:
+            # The durable queued version can be dispatched by repeating the upload.
+            raise HTTPException(503)
+    return result
+
+
+@router.post("/documents", status_code=202)
+async def create(request: Request, source_key: SourceKey, filename: Filename, license: License,
+                 source_url: HttpUrl | None = None):
+    return await upload(request, source_key, filename, license, source_url)
+
+
+@router.put("/documents/{document_id}", status_code=202)
+async def revise(request: Request, document_id: UUID, source_key: SourceKey, filename: Filename,
+                 license: License, source_url: HttpUrl | None = None):
+    return await upload(request, source_key, filename, license, source_url, document_id)
+
+
+@router.get("/documents")
+def list_documents(request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 50,
+                   after: UUID | None = None):
+    statement = select(documents).order_by(documents.c.id).limit(limit + 1)
+    if after:
+        statement = statement.where(documents.c.id > after)
+    with request.app.state.engine.connect() as connection:
+        rows = connection.execute(statement).mappings().all()
+        items = []
+        for row in rows[:limit]:
+            latest = connection.execute(select(*PUBLIC_VERSION).where(versions.c.document_id == row["id"])
+                                        .order_by(versions.c.number.desc()).limit(1)).mappings().first()
+            items.append({**row, "latest": dict(latest) if latest else None})
+        return {"items": items, "next_cursor": items[-1]["id"] if len(rows) > limit else None}
+
+
+@router.get("/documents/{document_id}/versions")
+def history(request: Request, document_id: UUID, limit: Annotated[int, Query(ge=1, le=100)] = 50,
+            before: Annotated[int | None, Query(ge=1)] = None):
+    statement = select(*PUBLIC_VERSION).where(versions.c.document_id == document_id)
+    if before:
+        statement = statement.where(versions.c.number < before)
+    with request.app.state.engine.connect() as connection:
+        if connection.execute(select(documents.c.id).where(documents.c.id == document_id)).scalar() is None:
+            raise HTTPException(404)
+        return [dict(row) for row in connection.execute(statement.order_by(versions.c.number.desc()).limit(limit)).mappings()]
+
+
+@router.get("/document-jobs/{job_id}")
+def status(request: Request, job_id: UUID):
+    with request.app.state.engine.connect() as connection:
+        row = connection.execute(select(*PUBLIC_VERSION).where(versions.c.id == job_id)).mappings().first()
+        if not row:
+            raise HTTPException(404)
+        return dict(row)
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+def delete_document(request: Request, document_id: UUID):
+    if not remove(request.app.state.engine, document_id):
+        raise HTTPException(404)
+    return Response(status_code=204)
