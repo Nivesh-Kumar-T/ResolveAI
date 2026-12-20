@@ -1,5 +1,6 @@
 [
-  {"source_key":"resolveai:runbook:checkout","path":"testbed-runbook.md","license":"LicenseRef-ResolveAI-Project"},
-  {"source_key":"resolveai:runbook:telemetry","path":"telemetry-runbook.md","license":"LicenseRef-ResolveAI-Project"},
-  {"source_key":"postgresql:16:text-search","path":"postgresql-text-search.md","license":"PostgreSQL","source_url":"https://www.postgresql.org/docs/16/textsearch-indexes.html"}
+  {"source_key":"resolveai:runbook:checkout","path":"testbed-runbook.md","license":"LicenseRef-ResolveAI-Project","document_type":"runbook"},
+  {"source_key":"resolveai:runbook:telemetry","path":"telemetry-runbook.md","license":"LicenseRef-ResolveAI-Project","document_type":"runbook"},
+  {"source_key":"postgresql:16:text-search","path":"postgresql-text-search.md","license":"PostgreSQL","source_url":"https://www.postgresql.org/docs/16/textsearch-indexes.html","document_type":"documentation"},
+  {"source_key":"resolveai:runbook:retrieval","path":"retrieval-runbook.md","license":"LicenseRef-ResolveAI-Project","document_type":"runbook","service_name":"shared","canonical_text":true}
 ]

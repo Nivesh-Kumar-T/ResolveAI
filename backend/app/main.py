@@ -6,10 +6,11 @@ from redis import Redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
-from app import api, health, knowledge_api, ml_api, telemetry_api
+from app import api, health, knowledge_api, ml_api, rag_api, telemetry_api
 from app.database import build_engine
 from app.observability import configure_http, configure_logging, logger
 from app.settings import Settings
+from app.rag_retrieval import Retriever
 from ml.artifacts import ArtifactError, Registry
 
 
@@ -20,6 +21,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = build_engine(configuration)
+        app.state.retriever = Retriever(app.state.engine, configuration)
         try:
             try:
                 app.state.detector.get()
@@ -47,4 +49,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(telemetry_api.otlp)
     app.include_router(ml_api.router)
     app.include_router(knowledge_api.router)
+    app.include_router(rag_api.router)
     return app

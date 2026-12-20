@@ -16,7 +16,7 @@ Each module builds on the previous ones. Acceptance criteria are planned checks.
 
 ## Reproducibility
 
-Module 1 provides the Compose entry points in the [README](../README.md). Module 2 provides quick and benchmark dataset generation in the [testbed guide](testbed.md). Module 3 provides ingestion and query commands in the [telemetry guide](telemetry.md). Module 4 provides CPU training, held-out evaluation and scheduled inference in the [ML guide](ml.md). Module 5 will introduce model bootstrap and retrieval evaluation. Module 8 will consolidate end-to-end evaluation.
+Module 1 provides the Compose entry points in the [README](../README.md). Module 2 provides quick and benchmark dataset generation in the [testbed guide](testbed.md). Module 3 provides ingestion and query commands in the [telemetry guide](telemetry.md). Module 4 provides CPU training, held-out evaluation and scheduled inference in the [ML guide](ml.md). Module 5 delivered knowledge indexing and Module 6 delivered retrieval evaluation and grounded chat in the [retrieval guide](retrieval.md). Stateful investigation and end-to-end evaluation remain subsequent milestones.
 
 Keep a small set of synthetic test fixtures in source control and write generated data, trained models and evaluation outputs under the ignored directories described in [the architecture](architecture.md) and [.gitignore](../.gitignore). Keep metric results tied to an evaluation manifest. Choose quality thresholds on validation data and freeze them before held-out scoring.
 

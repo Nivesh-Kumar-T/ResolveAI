@@ -29,6 +29,8 @@ versions = Table(
     Column("embedding_revision", String(80), nullable=False),
     Column("chunk_size", Integer, nullable=False),
     Column("overlap", Integer, nullable=False),
+    Column("service_name", String(128), nullable=False, server_default="shared"),
+    Column("document_type", String(32), nullable=False, server_default="other"),
     UniqueConstraint("document_id", "number"),
 )
 chunks = Table(
@@ -46,3 +48,4 @@ chunks = Table(
 )
 Index("ix_kb_chunks_search", chunks.c.search_vector, postgresql_using="gin")
 Index("ix_kb_chunks_hash", chunks.c.content_hash)
+Index("ix_kb_versions_scope", versions.c.service_name, versions.c.document_type)

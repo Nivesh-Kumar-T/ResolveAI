@@ -91,6 +91,11 @@ services:
 
   api:
     <<: *backend
+    image: resolveai/api-rag:dev
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: knowledge
     networks: [default, telemetry]
     environment:
       <<: [*backend_environment, *ml_environment, *kb_environment]
@@ -100,8 +105,23 @@ services:
       TELEMETRY_TRACE_RETENTION_DAYS: ${TELEMETRY_TRACE_RETENTION_DAYS:-14}
       TELEMETRY_RECEIPT_RETENTION_DAYS: ${TELEMETRY_RECEIPT_RETENTION_DAYS:-30}
       TELEMETRY_ERROR_RETENTION_DAYS: ${TELEMETRY_ERROR_RETENTION_DAYS:-7}
+      HF_HOME: /home/resolveai/.cache/huggingface
+      RAG_DEFAULT_TOP_K: ${RAG_DEFAULT_TOP_K:-5}
+      RAG_CANDIDATE_K: ${RAG_CANDIDATE_K:-30}
+      RAG_CONTEXT_TOKENS: ${RAG_CONTEXT_TOKENS:-1800}
+      RAG_CACHE_ENTRIES: ${RAG_CACHE_ENTRIES:-128}
+      RAG_MIN_DENSE_SIMILARITY: ${RAG_MIN_DENSE_SIMILARITY:-0.55}
+      RAG_MIN_RERANK_SCORE: ${RAG_MIN_RERANK_SCORE:-0}
+      RAG_PROVIDER: ${RAG_PROVIDER:-offline}
+      RAG_CLOUD_URL: ${RAG_CLOUD_URL:-https://api.openai.com/v1}
+      RAG_CLOUD_MODEL: ${RAG_CLOUD_MODEL:-}
+      RAG_CLOUD_API_KEY: ${RAG_CLOUD_API_KEY:-}
+      RAG_OLLAMA_URL: ${RAG_OLLAMA_URL:-http://host.docker.internal:11434}
+      RAG_OLLAMA_MODEL: ${RAG_OLLAMA_MODEL:-}
+      RAG_PROVIDER_TIMEOUT: ${RAG_PROVIDER_TIMEOUT:-90}
     volumes:
       - ./artifacts/models:/models:ro
+      - knowledge_cache:/home/resolveai/.cache/huggingface
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:

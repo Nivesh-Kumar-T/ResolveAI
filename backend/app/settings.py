@@ -41,6 +41,20 @@ class Settings(BaseSettings):
     kb_chunk_size: int = Field(default=384, ge=32, le=510)
     kb_overlap: int = Field(default=64, ge=0, le=509)
 
+    rag_default_top_k: int = Field(default=5, ge=1, le=20)
+    rag_candidate_k: int = Field(default=30, ge=20, le=100)
+    rag_context_tokens: int = Field(default=1800, ge=128, le=8000)
+    rag_cache_entries: int = Field(default=128, ge=0, le=512)
+    rag_min_dense_similarity: float = Field(default=0.55, ge=0, le=1)
+    rag_min_rerank_score: float = Field(default=0.0, ge=-20, le=20)
+    rag_provider: Literal["offline", "cloud", "ollama"] = "offline"
+    rag_cloud_url: str = "https://api.openai.com/v1"
+    rag_cloud_model: str = ""
+    rag_cloud_api_key: SecretStr | None = None
+    rag_ollama_url: str = "http://localhost:11434"
+    rag_ollama_model: str = ""
+    rag_provider_timeout: int = Field(default=90, ge=1, le=180)
+
     @field_validator("telemetry_api_token", mode="before")
     @classmethod
     def unset_empty_token(cls, value):

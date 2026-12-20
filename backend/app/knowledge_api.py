@@ -1,5 +1,5 @@
 ﻿"""Operator-only knowledge ingestion and indexing status APIs."""
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -18,11 +18,14 @@ router = APIRouter(prefix="/api/v1", tags=["knowledge"], dependencies=[Depends(a
 SourceKey = Annotated[str, Query(min_length=1, max_length=500)]
 Filename = Annotated[str, Query(min_length=1, max_length=255)]
 License = Annotated[str, Query(min_length=1, max_length=160)]
+ServiceName = Annotated[str, Query(pattern=r"^[a-zA-Z0-9_.-]{1,128}$")]
+DocumentType = Literal["runbook", "incident", "documentation", "other"]
 PUBLIC_VERSION = [c for c in versions.c if c.name != "payload"]
 
 
 async def upload(request: Request, source_key: str, filename: str, license: str,
-                 source_url: HttpUrl | None, document_id: UUID | None = None):
+                 source_url: HttpUrl | None, document_id: UUID | None = None,
+                 service_name: str | None = None, document_type: DocumentType | None = None):
     settings = request.app.state.settings
     if request.headers.get("content-encoding", "identity") != "identity":
         raise HTTPException(415)
@@ -38,7 +41,8 @@ async def upload(request: Request, source_key: str, filename: str, license: str,
         payload.extend(block)
     try:
         result = await run_in_threadpool(accept, request.app.state.engine, settings, source_key, filename,
-                                        bytes(payload), license, str(source_url) if source_url else None, document_id)
+                                        bytes(payload), license, str(source_url) if source_url else None, document_id,
+                                        service_name=service_name, document_type=document_type)
     except (ValueError, UnicodeError):
         raise HTTPException(400)
     except LookupError:
@@ -57,14 +61,18 @@ async def upload(request: Request, source_key: str, filename: str, license: str,
 
 @router.post("/documents", status_code=202)
 async def create(request: Request, source_key: SourceKey, filename: Filename, license: License,
-                 source_url: HttpUrl | None = None):
-    return await upload(request, source_key, filename, license, source_url)
+                 source_url: HttpUrl | None = None, service_name: ServiceName | None = None,
+                 document_type: DocumentType | None = None):
+    return await upload(request, source_key, filename, license, source_url,
+                        service_name=service_name, document_type=document_type)
 
 
 @router.put("/documents/{document_id}", status_code=202)
 async def revise(request: Request, document_id: UUID, source_key: SourceKey, filename: Filename,
-                 license: License, source_url: HttpUrl | None = None):
-    return await upload(request, source_key, filename, license, source_url, document_id)
+                 license: License, source_url: HttpUrl | None = None,
+                 service_name: ServiceName | None = None, document_type: DocumentType | None = None):
+    return await upload(request, source_key, filename, license, source_url, document_id,
+                        service_name=service_name, document_type=document_type)
 
 
 @router.get("/documents")

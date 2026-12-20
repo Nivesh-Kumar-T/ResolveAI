@@ -4,7 +4,7 @@ ResolveAI is a 2027 AIML portfolio project for investigating incidents in a dist
 
 ## Project status
 
-The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The private testbed generates labelled telemetry, and ingestion stores logs, metrics and spans in PostgreSQL. Module 4 trains, evaluates and serves a CPU anomaly detector and groups anomalous windows into incidents.
+The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The private testbed generates labelled telemetry, and ingestion stores logs, metrics and spans in PostgreSQL. Module 4 trains, evaluates and serves a CPU anomaly detector and groups anomalous windows into incidents. Modules 5 and 6 add versioned knowledge indexing, four retrieval strategies and evidence-verified chat.
 
 ## Start locally
 
@@ -61,6 +61,10 @@ The pipeline automatically prepares real testbed data when needed. See the [ML g
 
 Start the dedicated indexing worker with `docker compose --profile knowledge up --build --wait api worker knowledge-worker`. See the [knowledge guide](docs/knowledge.md) for ingestion, source licensing, seeding, configuration and verification.
 
+## Retrieval and knowledge chat
+
+Start the API and knowledge worker, seed the corpus, then open the dashboard's Knowledge chat page. Use the [retrieval guide](docs/retrieval.md) for strategy selection, provider settings, citation verification, streaming and the benchmark.
+
 ## Develop on the host
 
 For faster API and frontend edits, install Python 3.12 or 3.13, uv 0.13.12, and Node.js 24 with npm. Use the same root `.env` template and leave the application ports free before starting host processes.
@@ -70,7 +74,7 @@ docker compose up -d --wait db redis
 Push-Location backend
 uv sync --locked
 uv run --locked alembic upgrade head
-uv run --locked pytest -m "not integration and not smoke and not testbed and not telemetry and not ml_integration and not knowledge_integration"
+uv run --locked pytest -m "not integration and not smoke and not testbed and not telemetry and not ml_integration and not knowledge_integration and not rag_integration"
 uv run --locked uvicorn app.main:create_app --factory --host 127.0.0.1 --reload --no-access-log
 ```
 

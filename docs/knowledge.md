@@ -28,7 +28,8 @@ stable across repeated imports. The API returns job IDs.
 
 Requests use the existing telemetry bearer credential when configured. Production requires
 the credential. Each upload is a raw byte body, with source_key, filename, license and optional
-source_url query parameters. The URL is provenance metadata and is never fetched by the API.
+source_url query parameters. Service metadata and document type are also accepted as
+service_name and document_type. The URL is provenance metadata and is never fetched by the API.
 Supply the same source key on update. Use a distinct key for a distinct source.
 
 ```powershell
@@ -77,7 +78,8 @@ Repeated unchanged uploads return the existing job. Changed content or indexing 
 creates a new revision. Unchanged chunk hashes reuse vectors from earlier compatible
 revisions. Heading and page locators plus observed_at and source URL preserve provenance.
 The migration adds a GIN index over a generated English tsvector and pgvector columns
-for exact cosine retrieval. Hybrid ranking and reranking are subsequent retrieval work.
+for exact cosine retrieval. Module 6 adds hybrid ranking and reranking in the
+[retrieval guide](retrieval.md).
 Document locks and atomic writes keep retries and concurrent edits consistent.
 
 ## Verification

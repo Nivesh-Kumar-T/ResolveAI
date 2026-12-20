@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, LayoutGrid } from "lucide-react";
+import { Activity, LayoutGrid, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 const links = [
   { href: "/", label: "Overview", icon: LayoutGrid },
   { href: "/system", label: "System health", icon: Activity },
+  { href: "/knowledge", label: "Knowledge chat", icon: MessageSquare },
 ];
 
 export function Navigation() {

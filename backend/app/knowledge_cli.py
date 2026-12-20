@@ -61,7 +61,14 @@ def main():
                 if not path.is_relative_to(root) or path.stat().st_size > settings.kb_max_upload_bytes:
                     raise ValueError("local source outside manifest directory or too large")
                 payload, url, filename = path.read_bytes(), item.get("source_url"), path.name
+                if item.get("canonical_text"):
+                    if path.suffix.lower() not in {".md", ".txt", ".html", ".htm", ".json"}:
+                        raise ValueError("canonical text requires a text format")
+                    payload = payload.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
             params = dict(source_key=item["source_key"], filename=filename, license=item["license"])
+            for field in ("service_name", "document_type"):
+                if field in item:
+                    params[field] = item[field]
             if url:
                 params["source_url"] = url
             response = client.post(args.api.rstrip("/") + "/api/v1/documents", params=params,

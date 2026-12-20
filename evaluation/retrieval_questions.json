@@ -1,0 +1,452 @@
+[
+  {
+    "id": "q01",
+    "question": "How can I follow a checkout across the three services?",
+    "relevant_chunk_ids": [
+      "6b1fd352-0681-522b-96c7-b4539f1ce968"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Request correlation"
+  },
+  {
+    "id": "q02",
+    "question": "Which identifier should I use to find related payment and order logs?",
+    "relevant_chunk_ids": [
+      "6b1fd352-0681-522b-96c7-b4539f1ce968"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Request correlation"
+  },
+  {
+    "id": "q03",
+    "question": "What shows the parent-child relationship between operations?",
+    "relevant_chunk_ids": [
+      "6b1fd352-0681-522b-96c7-b4539f1ce968"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Request correlation"
+  },
+  {
+    "id": "q04",
+    "question": "How can a colleague reproduce my search for a single request?",
+    "relevant_chunk_ids": [
+      "6b1fd352-0681-522b-96c7-b4539f1ce968"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Request correlation"
+  },
+  {
+    "id": "q05",
+    "question": "Where should I look for the gateway request correlation ID?",
+    "relevant_chunk_ids": [
+      "6b1fd352-0681-522b-96c7-b4539f1ce968"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Request correlation"
+  },
+  {
+    "id": "q06",
+    "question": "How do I distinguish a slow simulated payment from a gateway symptom?",
+    "relevant_chunk_ids": [
+      "41abea6a-a854-5f2a-a6e8-7260b189fe76"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Payment timeout"
+  },
+  {
+    "id": "q07",
+    "question": "Which two spans should be compared when order waits too long?",
+    "relevant_chunk_ids": [
+      "41abea6a-a854-5f2a-a6e8-7260b189fe76"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Payment timeout"
+  },
+  {
+    "id": "q08",
+    "question": "What observed measurement should I compare against the client timeout?",
+    "relevant_chunk_ids": [
+      "41abea6a-a854-5f2a-a6e8-7260b189fe76"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Payment timeout"
+  },
+  {
+    "id": "q09",
+    "question": "Why can checkout return a 504 when the gateway itself works?",
+    "relevant_chunk_ids": [
+      "41abea6a-a854-5f2a-a6e8-7260b189fe76"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Payment timeout"
+  },
+  {
+    "id": "q10",
+    "question": "What request confirms recovery after a delayed payment?",
+    "relevant_chunk_ids": [
+      "41abea6a-a854-5f2a-a6e8-7260b189fe76"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Payment timeout"
+  },
+  {
+    "id": "q11",
+    "question": "What should I inspect when the database refuses connections?",
+    "relevant_chunk_ids": [
+      "dd059678-46d2-5ab2-a05c-99650e481e8e"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Database connectivity"
+  },
+  {
+    "id": "q12",
+    "question": "How do I distinguish unreachable PostgreSQL from exhausted connections?",
+    "relevant_chunk_ids": [
+      "dd059678-46d2-5ab2-a05c-99650e481e8e"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Database connectivity"
+  },
+  {
+    "id": "q13",
+    "question": "Which dependency health check matters for database errors?",
+    "relevant_chunk_ids": [
+      "dd059678-46d2-5ab2-a05c-99650e481e8e"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Database connectivity"
+  },
+  {
+    "id": "q14",
+    "question": "What signals help diagnose database connection exhaustion?",
+    "relevant_chunk_ids": [
+      "dd059678-46d2-5ab2-a05c-99650e481e8e"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Database connectivity"
+  },
+  {
+    "id": "q15",
+    "question": "How can I verify successful recovery of persistent application state?",
+    "relevant_chunk_ids": [
+      "dd059678-46d2-5ab2-a05c-99650e481e8e"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Database connectivity"
+  },
+  {
+    "id": "q16",
+    "question": "What evidence identifies a malformed payment response?",
+    "relevant_chunk_ids": [
+      "deef48db-6d88-5904-9639-d9ef94f17431"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Invalid downstream payload"
+  },
+  {
+    "id": "q17",
+    "question": "Why might the upstream service fail even if payment is reachable?",
+    "relevant_chunk_ids": [
+      "deef48db-6d88-5904-9639-d9ef94f17431"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Invalid downstream payload"
+  },
+  {
+    "id": "q18",
+    "question": "How should I investigate a response validation exception in order?",
+    "relevant_chunk_ids": [
+      "deef48db-6d88-5904-9639-d9ef94f17431"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Invalid downstream payload"
+  },
+  {
+    "id": "q19",
+    "question": "Which contract should be compared with a failed downstream payload?",
+    "relevant_chunk_ids": [
+      "deef48db-6d88-5904-9639-d9ef94f17431"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Invalid downstream payload"
+  },
+  {
+    "id": "q20",
+    "question": "What status and trace should be inspected for an invalid response?",
+    "relevant_chunk_ids": [
+      "deef48db-6d88-5904-9639-d9ef94f17431"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Invalid downstream payload"
+  },
+  {
+    "id": "q21",
+    "question": "How can bounded concurrent load affect latency?",
+    "relevant_chunk_ids": [
+      "d247fd06-db61-5b9b-8282-7aaf42fb2890"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Resource saturation"
+  },
+  {
+    "id": "q22",
+    "question": "Which measurements identify capacity exhaustion during a workload spike?",
+    "relevant_chunk_ids": [
+      "d247fd06-db61-5b9b-8282-7aaf42fb2890"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Resource saturation"
+  },
+  {
+    "id": "q23",
+    "question": "What do capacity rejections and tail latency suggest?",
+    "relevant_chunk_ids": [
+      "d247fd06-db61-5b9b-8282-7aaf42fb2890"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Resource saturation"
+  },
+  {
+    "id": "q24",
+    "question": "What should happen to queued requests as saturation ends?",
+    "relevant_chunk_ids": [
+      "d247fd06-db61-5b9b-8282-7aaf42fb2890"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Resource saturation"
+  },
+  {
+    "id": "q25",
+    "question": "Can a healthy availability probe coexist with resource overload?",
+    "relevant_chunk_ids": [
+      "d247fd06-db61-5b9b-8282-7aaf42fb2890"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Resource saturation"
+  },
+  {
+    "id": "q26",
+    "question": "Where can I inspect rejected telemetry records?",
+    "relevant_chunk_ids": [
+      "52eae4a6-7a5b-557a-a5fd-327c325a1896"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Telemetry ingestion"
+  },
+  {
+    "id": "q27",
+    "question": "What timestamp representation should be compared with the original event?",
+    "relevant_chunk_ids": [
+      "52eae4a6-7a5b-557a-a5fd-327c325a1896"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Telemetry ingestion"
+  },
+  {
+    "id": "q28",
+    "question": "How do I retry an ingestion batch safely after a transient error?",
+    "relevant_chunk_ids": [
+      "52eae4a6-7a5b-557a-a5fd-327c325a1896"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Telemetry ingestion"
+  },
+  {
+    "id": "q29",
+    "question": "How can I confirm that duplicate telemetry was not inserted?",
+    "relevant_chunk_ids": [
+      "52eae4a6-7a5b-557a-a5fd-327c325a1896"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Telemetry ingestion"
+  },
+  {
+    "id": "q30",
+    "question": "Which statistics reveal missing telemetry in the storage pipeline?",
+    "relevant_chunk_ids": [
+      "52eae4a6-7a5b-557a-a5fd-327c325a1896"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Telemetry ingestion"
+  },
+  {
+    "id": "q31",
+    "question": "How can I tell whether the anomaly detector has a usable model?",
+    "relevant_chunk_ids": [
+      "66faee13-5095-5e54-a24c-38cfe4a83759"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Anomaly detection"
+  },
+  {
+    "id": "q32",
+    "question": "What does an incompatible serving bundle prevent?",
+    "relevant_chunk_ids": [
+      "66faee13-5095-5e54-a24c-38cfe4a83759"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Anomaly detection"
+  },
+  {
+    "id": "q33",
+    "question": "Which model details should I confirm before interpreting a score?",
+    "relevant_chunk_ids": [
+      "66faee13-5095-5e54-a24c-38cfe4a83759"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Anomaly detection"
+  },
+  {
+    "id": "q34",
+    "question": "Why should a missing model not be considered proof of a software fault?",
+    "relevant_chunk_ids": [
+      "66faee13-5095-5e54-a24c-38cfe4a83759"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Anomaly detection"
+  },
+  {
+    "id": "q35",
+    "question": "What detector configuration determines scoring windows?",
+    "relevant_chunk_ids": [
+      "66faee13-5095-5e54-a24c-38cfe4a83759"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Anomaly detection"
+  },
+  {
+    "id": "q36",
+    "question": "Why can anomalies across all three services belong to one incident?",
+    "relevant_chunk_ids": [
+      "d70ac9fc-89d9-562f-b427-4f5030648d0d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Incident grouping"
+  },
+  {
+    "id": "q37",
+    "question": "What interval controls grouping of related anomalous windows?",
+    "relevant_chunk_ids": [
+      "d70ac9fc-89d9-562f-b427-4f5030648d0d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Incident grouping"
+  },
+  {
+    "id": "q38",
+    "question": "Which incident fields summarize affected services and timing?",
+    "relevant_chunk_ids": [
+      "d70ac9fc-89d9-562f-b427-4f5030648d0d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Incident grouping"
+  },
+  {
+    "id": "q39",
+    "question": "What should happen if the inference task scores the same data again?",
+    "relevant_chunk_ids": [
+      "d70ac9fc-89d9-562f-b427-4f5030648d0d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Incident grouping"
+  },
+  {
+    "id": "q40",
+    "question": "How can I check whether anomaly alerts are being duplicated?",
+    "relevant_chunk_ids": [
+      "d70ac9fc-89d9-562f-b427-4f5030648d0d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Incident grouping"
+  },
+  {
+    "id": "q41",
+    "question": "Who must review a proposed remediation action?",
+    "relevant_chunk_ids": [
+      "bf55cbea-88ba-56a8-87f5-a0eaa71e5914"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Evidence review"
+  },
+  {
+    "id": "q42",
+    "question": "What should be linked before recommending a fix?",
+    "relevant_chunk_ids": [
+      "bf55cbea-88ba-56a8-87f5-a0eaa71e5914"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Evidence review"
+  },
+  {
+    "id": "q43",
+    "question": "How should the investigator handle competing possible explanations?",
+    "relevant_chunk_ids": [
+      "bf55cbea-88ba-56a8-87f5-a0eaa71e5914"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Evidence review"
+  },
+  {
+    "id": "q44",
+    "question": "How should missing observations be reflected in an investigation?",
+    "relevant_chunk_ids": [
+      "bf55cbea-88ba-56a8-87f5-a0eaa71e5914"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Evidence review"
+  },
+  {
+    "id": "q45",
+    "question": "Can infrastructure changes be made automatically from a diagnosis?",
+    "relevant_chunk_ids": [
+      "bf55cbea-88ba-56a8-87f5-a0eaa71e5914"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Evidence review"
+  },
+  {
+    "id": "q46",
+    "question": "What confirms that a controlled fault has ended?",
+    "relevant_chunk_ids": [
+      "3e0ce311-0ee0-500d-819e-95ee3118410d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Recovery checks"
+  },
+  {
+    "id": "q47",
+    "question": "Which measurements should return toward the baseline after recovery?",
+    "relevant_chunk_ids": [
+      "3e0ce311-0ee0-500d-819e-95ee3118410d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Recovery checks"
+  },
+  {
+    "id": "q48",
+    "question": "What fresh transaction demonstrates that service health is restored?",
+    "relevant_chunk_ids": [
+      "3e0ce311-0ee0-500d-819e-95ee3118410d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Recovery checks"
+  },
+  {
+    "id": "q49",
+    "question": "What recovery evidence should be recorded for an incident?",
+    "relevant_chunk_ids": [
+      "3e0ce311-0ee0-500d-819e-95ee3118410d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Recovery checks"
+  },
+  {
+    "id": "q50",
+    "question": "Where is deliberate fault injection permitted?",
+    "relevant_chunk_ids": [
+      "3e0ce311-0ee0-500d-819e-95ee3118410d"
+    ],
+    "source_key": "resolveai:runbook:retrieval",
+    "heading": "Recovery checks"
+  }
+]

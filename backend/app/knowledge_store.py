@@ -16,7 +16,8 @@ def digest(data: bytes) -> str:
 
 
 def accept(engine, settings, source_key: str, filename: str, payload: bytes,
-           license: str, source_url: str | None, document_id: UUID | None = None) -> dict:
+           license: str, source_url: str | None, document_id: UUID | None = None, *,
+           service_name: str | None = None, document_type: str | None = None) -> dict:
     validate_file(filename, payload, settings.kb_max_upload_bytes)
     identity = uuid5(NAMESPACE_URL, "resolveai:knowledge:" + source_key)
     if document_id is not None and document_id != identity:
@@ -32,8 +33,12 @@ def accept(engine, settings, source_key: str, filename: str, payload: bytes,
             raise LookupError
         latest = connection.execute(select(versions).where(versions.c.document_id == identity)
                                     .order_by(versions.c.number.desc()).limit(1)).mappings().first()
+        service_name = service_name or (latest["service_name"] if latest else "shared")
+        document_type = document_type or (latest["document_type"] if latest else
+                                          ("incident" if filename.lower().endswith(".json") else "other"))
         metadata = dict(checksum=checksum, filename=filename, license=license, source_url=source_url,
-                        embedding_revision=REVISION, chunk_size=settings.kb_chunk_size, overlap=settings.kb_overlap)
+                        embedding_revision=REVISION, chunk_size=settings.kb_chunk_size, overlap=settings.kb_overlap,
+                        service_name=service_name, document_type=document_type)
         if latest and all(latest[k] == v for k, v in metadata.items()):
             if latest["status"] == "failed":
                 connection.execute(update(versions).where(versions.c.id == latest["id"])

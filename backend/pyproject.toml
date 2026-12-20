@@ -51,4 +51,5 @@ markers = [
     "telemetry: requires the private testbed, Collector and a migrated telemetry API",
     "ml_integration: requires PostgreSQL and a configured Module 4 model",
     "knowledge_integration: requires PostgreSQL and knowledge indexing",
+    "rag_integration: requires PostgreSQL and retrieval indexes",
 ]
