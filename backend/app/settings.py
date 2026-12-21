@@ -4,6 +4,7 @@ from typing import Literal, Self
 from pydantic import Field, RedisDsn, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
+from app.topology import Weights
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
@@ -54,6 +55,8 @@ class Settings(BaseSettings):
     rag_ollama_url: str = "http://localhost:11434"
     rag_ollama_model: str = ""
     rag_provider_timeout: int = Field(default=90, ge=1, le=180)
+
+    topology_weights: Weights = Field(default_factory=Weights)
 
     investigation_auto_trigger: bool = False
     investigation_max_iterations: int = Field(default=3, ge=1, le=5)

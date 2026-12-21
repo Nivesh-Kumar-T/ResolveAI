@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.telemetry_types import Service, TraceID, utc
 
 ToolName = Literal["query_logs", "query_metrics", "get_trace", "get_service_dependencies",
-                   "retrieve_runbooks", "search_historical_incidents", "get_service_health"]
+                   "retrieve_runbooks", "search_historical_incidents", "get_service_health", "analyze_topology"]
 Node = Literal["triage", "planner", "collector", "analyzer", "verifier", "report", "end"]
 Cause = Literal["database_connection", "downstream_timeout", "invalid_downstream_response",
                 "service_unavailable", "high_latency", "unknown"]
@@ -50,7 +50,7 @@ class ToolCall(BaseModel):
 
 class Evidence(BaseModel):
     id: UUID
-    source: Literal["log", "metric", "trace", "dependency", "runbook", "historical_incident"]
+    source: Literal["log", "metric", "trace", "dependency", "runbook", "historical_incident", "topology"]
     source_id: str = Field(max_length=256)
     service: Service
     timestamp: datetime | None = None

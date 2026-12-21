@@ -48,6 +48,8 @@ def render_report(state):
             "affected_services": state.affected_services, "diagnosis": state.diagnosis.model_dump(mode="json"),
             "verification_status": state.verification_status,
             "supporting_evidence": [item.model_dump(mode="json") for item in state.collected_evidence if item.id in ids],
+            "topology_candidates": [item.model_dump(mode="json") for item in state.collected_evidence
+                                    if item.source == "topology"],
             "provider": state.provider, "provider_used": state.provider_used, "iterations": state.iteration_count,
             "tool_calls": len(state.tool_history), "token_upper_bound_used": state.tokens_used,
             "provider_mode_note": "Deterministic offline rules." if state.provider == "offline" else
@@ -81,6 +83,7 @@ class Workflow:
                     for name in ("query_logs", "query_metrics", "get_service_health")
                     for service in state.scope_services]
             plan += [ToolCall(name="get_service_dependencies", limit=state.tool_rows)]
+            plan.insert(0, ToolCall(name="analyze_topology", limit=state.tool_rows))
             plan += [ToolCall(name=name, service="shared", limit=min(4, state.tool_rows))
                      for name in ("retrieve_runbooks", "search_historical_incidents")]
             plan += [ToolCall(name=name, service=service, limit=min(4, state.tool_rows))

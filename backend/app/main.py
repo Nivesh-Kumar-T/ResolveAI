@@ -6,7 +6,7 @@ from redis import Redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
-from app import api, health, investigation_api, knowledge_api, ml_api, rag_api, telemetry_api
+from app import api, health, investigation_api, knowledge_api, ml_api, rag_api, telemetry_api, topology_api
 from app.database import build_engine
 from app.observability import configure_http, configure_logging, logger
 from app.settings import Settings
@@ -51,4 +51,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(knowledge_api.router)
     app.include_router(rag_api.router)
     app.include_router(investigation_api.router)
+    app.include_router(topology_api.router)
     return app

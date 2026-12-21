@@ -32,7 +32,7 @@ def isolated():
     with engine.begin() as connection:
         connection.execute(CreateSchema(schema))
     scoped = engine.execution_options(schema_translate_map={None: schema})
-    Base.metadata.create_all(scoped, tables=[ml_models.incidents, telemetry.logs, telemetry.metrics, telemetry.traces,
+    Base.metadata.create_all(scoped, tables=[ml_models.incidents, ml_models.anomalies, telemetry.logs, telemetry.metrics, telemetry.traces,
                                              kb.documents, kb.versions, kb.chunks, investigations, checkpoints])
     try:
         yield scoped, settings
@@ -102,6 +102,8 @@ def test_persistent_workflow_scope_and_checkpoint_events(isolated):
     assert all(item.facts.get("route") != "/local/fault" for item in state.collected_evidence)
     assert all("seed" not in item.facts and "fault" not in item.facts for item in state.collected_evidence)
     assert any(item.source == "trace" for item in state.collected_evidence)
+    assert any(item.source == "topology" for item in state.collected_evidence)
+    assert state.report["topology_candidates"]
     assert any(item.source == "runbook" for item in state.collected_evidence)
     historic = [item for item in state.collected_evidence if item.source == "historical_incident"]
     assert historic and all(item.timestamp < state.time_range.start for item in historic)
@@ -145,3 +147,45 @@ def test_resume_preserves_reserved_call_and_cancel_is_terminal(isolated):
     save(engine, InvestigationState.model_validate(abandoned["state"]), "started")
     cancel(engine, abandoned["id"])
     assert get(engine, abandoned["id"])["status"] == "cancelled"
+
+
+def test_topology_api_scoped_graph(isolated):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+    from app.topology_api import router
+    from app.rag_retrieval import Retriever
+
+    engine, settings = isolated
+    identifier, instant = incident(engine)
+    seed_evidence(engine, instant)
+    with engine.begin() as connection:
+        trace = "a" * 32
+        for service, span_id, parent in (("order", "c" * 16, None), ("payment", "d" * 16, "c" * 16)):
+            connection.execute(telemetry.traces.insert().values(
+                id=uuid4().hex, timestamp=instant, end_timestamp=instant + timedelta(milliseconds=42),
+                service_name=service, trace_id=trace, span_id=span_id, parent_span_id=parent,
+                span_kind="SERVER", name="POST /orders", status="ERROR", source="traces-jsonl", attributes={}))
+        connection.execute(ml_models.anomalies.insert().values(
+            id=uuid4(), service_name="payment", window_start=instant - timedelta(seconds=1),
+            window_end=instant, score=.9, threshold=.7, model_version="fixture",
+            features={}, incident_id=identifier))
+    app = FastAPI()
+    app.state.engine = engine
+    app.state.settings = settings
+    app.state.retriever = Retriever(engine, settings)
+    app.include_router(router)
+    client = TestClient(app)
+    response = client.get(f"/api/v1/incidents/{identifier}/topology")
+    assert response.status_code == 200
+    result = response.json()
+    assert result["edges"][0]["caller"] == "order"
+    assert result["edges"][0]["callee"] == "payment"
+    assert result["edges"][0]["propagated_errors"] == 1
+    assert result["candidates"][0]["service"] == "payment"
+    assert result["candidates"][0]["components"]["documentation"] == 1
+    assert result["candidates"][0]["documentation"]
+    app.state.settings = settings.model_copy(update={"telemetry_api_token": SecretStr("fixture-token-" + "x" * 24)})
+    assert client.get(f"/api/v1/incidents/{identifier}/topology").status_code == 401
+    app.state.settings = settings
+    assert client.get(f"/api/v1/incidents/{uuid4()}/topology").status_code == 404

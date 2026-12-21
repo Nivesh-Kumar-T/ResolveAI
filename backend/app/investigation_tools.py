@@ -10,6 +10,7 @@ from app import telemetry_models as telemetry
 from app.investigation_types import Evidence, InvestigationState, ToolCall
 from app.rag_retrieval import RetrievalQuery, Retriever
 from app.telemetry_types import redact
+from app.topology_store import load_topology
 
 DEPENDENCIES = (("gateway", "order"), ("order", "payment"))
 METRICS = ("db_connection_errors", "error_rate", "mean_latency_seconds", "errors",
@@ -55,6 +56,7 @@ def size(item: object) -> int:
 class EvidenceTools:
     def __init__(self, engine, settings, retriever=None):
         self.engine = engine
+        self.settings = settings
         self.retriever = retriever or Retriever(engine, settings)
 
     def read(self, statement, state):
@@ -177,12 +179,22 @@ class EvidenceTools:
     def search_historical_incidents(self, call, state):
         return self.knowledge(call, state, historical=True)
 
+    def analyze_topology(self, call, state):
+        result = load_topology(self.engine, state.scope_services, state.time_range.start,
+                               state.time_range.end, self.settings.topology_weights,
+                               self.retriever, state.tool_timeout)
+        return [self.evidence(state, "topology", f"{state.incident_id}:{candidate['service']}",
+                              candidate["service"], None, candidate,
+                              f"Topology candidate {candidate['cause']}: {candidate['score']}. "
+                              + " ".join(result["limitations"]))
+                for candidate in result["candidates"][:call.limit]]
+
     def execute(self, call: ToolCall, state: InvestigationState) -> list[Evidence]:
         validate_call(call, state)
         handlers = {"query_logs": self.query_logs, "query_metrics": self.query_metrics,
                     "get_trace": self.get_trace, "get_service_dependencies": self.get_service_dependencies,
                     "retrieve_runbooks": self.retrieve_runbooks, "search_historical_incidents": self.search_historical_incidents,
-                    "get_service_health": self.get_service_health}
+                    "get_service_health": self.get_service_health, "analyze_topology": self.analyze_topology}
         results = []
         for item in handlers[call.name](call, state)[:call.limit]:
             if size([row.model_dump(mode="json") for row in [*results, item]]) > MAX_TOOL_BYTES:

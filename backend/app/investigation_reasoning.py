@@ -67,8 +67,12 @@ def rank_hypotheses(state: InvestigationState) -> list[Hypothesis]:
         callers = {caller for caller, callee in DEPENDENCIES if callee == service}
         symptom_ids = list(dict.fromkeys(errors[service] + [item for caller in sorted(callers) for item in errors[caller]]))
         ids = list(dict.fromkeys([*support, *symptom_ids[:3]]))
+        topology = [e for e in state.collected_evidence if e.source == "topology"
+                    and e.service == service and e.facts.get("cause") == cause]
+        bonus = round(10 * max((e.facts["score"] for e in topology), default=0))
+        ids.extend(e.id for e in topology)
         hypotheses.append(Hypothesis(id=f"{service}:{cause}", service=service, cause=cause,
-            score=score + min(len(symptom_ids), 3), support=ids,
+            score=score + min(len(symptom_ids), 3) + bonus, support=ids,
             contradiction=[item for item in ids if item in conflict_ids], direct=(service, cause) in direct))
     return sorted(hypotheses, key=lambda h: (not h.direct, -h.score, h.id))
 
@@ -100,7 +104,7 @@ def verify_hypothesis(state: InvestigationState, candidate: Hypothesis | None) -
     if candidate is None or not candidate.direct or len(set(candidate.support)) < 2:
         return Diagnosis(limitations=["Direct root-cause evidence and corroboration are insufficient."])
     support = [item for item in state.collected_evidence if item.id in candidate.support]
-    distinct_sources = {item.source for item in support}
+    distinct_sources = {item.source for item in support if item.source != "topology"}
     # A pair of independent trace spans can corroborate a latency/failure observation.
     trace_spans = {item.facts.get("span_id") for item in support if item.source == "trace" and item.facts.get("span_id")}
     if len(distinct_sources) < 2 and len(trace_spans) < 2:

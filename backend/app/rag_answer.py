@@ -1,6 +1,6 @@
 """Provider-independent evidence-constrained answer generation."""
 import json
-from typing import Protocol
+from typing import Protocol, TypeVar
 from uuid import UUID
 
 import httpx2
@@ -70,6 +70,9 @@ class OfflineProvider:
                      insufficient=False)
 
 
+ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
+
+
 class HTTPProvider:
     def __init__(self, settings, client_factory=httpx2.Client):
         self.settings = settings
@@ -77,6 +80,12 @@ class HTTPProvider:
 
     def generate(self, query: str, context: list[dict], *, schema: dict | None = None,
                  system: str = SYSTEM, max_tokens: int = 1200, temperature: float | None = None) -> Draft:
+        return self.generate_structured(query, context, Draft, schema=schema, system=system,
+                                        max_tokens=max_tokens, temperature=temperature)
+
+    def generate_structured(self, query: str, context: list[dict], response_model: type[ResponseModel],
+                            *, schema: dict | None = None, system: str = SYSTEM,
+                            max_tokens: int = 1200, temperature: float | None = None) -> ResponseModel:
         settings = self.settings
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": json.dumps({"question": query,
@@ -97,7 +106,7 @@ class HTTPProvider:
             if temperature is not None:
                 options["temperature"] = temperature
             body = {"model": settings.rag_ollama_model, "messages": messages, "stream": False,
-                    "format": schema or Draft.model_json_schema(), "options": options}
+                    "format": schema or response_model.model_json_schema(), "options": options}
         with self.client_factory(timeout=settings.rag_provider_timeout, follow_redirects=False, trust_env=False) as client:
             with client.stream("POST", url, json=body, headers=headers) as response:
                 response.raise_for_status()
@@ -109,7 +118,7 @@ class HTTPProvider:
         result = json.loads(payload)
         content = (result["choices"][0]["message"]["content"] if settings.rag_provider == "cloud"
                    else result["message"]["content"])
-        return Draft.model_validate_json(content)
+        return response_model.model_validate_json(content)
 
 
 def abstain(reason: str, mode: str, retrieval: dict, tokens: int = 0) -> dict:

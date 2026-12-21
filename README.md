@@ -4,7 +4,7 @@ ResolveAI is a 2027 AIML portfolio project for investigating incidents in a dist
 
 ## Project status
 
-The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The private testbed generates labelled telemetry, and ingestion stores logs, metrics and spans in PostgreSQL. Module 4 trains, evaluates and serves a CPU anomaly detector and groups anomalous windows into incidents. Modules 5 and 6 add versioned knowledge indexing, four retrieval strategies and evidence-verified chat. Module 7 adds checkpointed LangGraph incident investigations.
+The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The private testbed generates labelled telemetry, and ingestion stores logs, metrics and spans in PostgreSQL. Module 4 trains, evaluates and serves a CPU anomaly detector and groups anomalous windows into incidents. Modules 5 and 6 add versioned knowledge indexing, four retrieval strategies and evidence-verified chat. Module 7 adds checkpointed LangGraph incident investigations. Module 8 adds observed service topology and evidence-weighted root cause localization.
 
 ## Start locally
 
@@ -94,6 +94,10 @@ npm run dev
 ```
 
 The frontend defaults to `http://127.0.0.1:8000` and accepts a server-only `API_BASE_URL` override. Run `npm run typecheck` and `npm run build` from `frontend` to validate the production build. Containerize Celery on Windows. For port overrides and a host-side integration test command, see the [infrastructure guide](infra/README.md).
+
+## Topology-aware root cause analysis
+
+See the [topology guide](docs/topology.md) for the graph API, scoring configuration, held-out evaluation and measured comparisons.
 
 ## Repository layout
 
