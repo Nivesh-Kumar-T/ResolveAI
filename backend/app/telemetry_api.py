@@ -6,13 +6,13 @@ from datetime import UTC, datetime, timedelta
 from hmac import compare_digest
 from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceResponse
 from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceResponse
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import Table
+from sqlalchemy import Table, select
 
 from app import telemetry_models as tables
 from app.telemetry_adapters import MAX_PAYLOAD, BatchLimit, decode
@@ -147,6 +147,7 @@ class SignalFilters(PageFilters):
 
 class LogFilters(SignalFilters):
     severity: Severity | None = None
+    q: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class MetricFilters(SignalFilters):
@@ -251,3 +252,13 @@ def query_errors(request: Request, filters: Annotated[PageFilters, Query()]) -> 
 def query_statistics(request: Request, hours: Annotated[int, Query(ge=1, le=720)] = 24) -> dict:
     start = datetime.now(UTC) - timedelta(hours=hours)
     return {"start": start, "sources": statistics(request.app.state.engine, start)}
+
+@router.get("/{signal}/{record_id}")
+def signal_detail(request: Request, signal: Literal["logs", "metrics", "traces"],
+                  record_id: Annotated[str, Path(pattern=r"^[a-f0-9]{64}$")]):
+    table = {"logs": tables.logs, "metrics": tables.metrics, "traces": tables.traces}[signal]
+    with request.app.state.engine.connect() as connection:
+        row = connection.execute(select(table).where(table.c.id == record_id)).mappings().first()
+        if row is None:
+            raise HTTPException(404)
+        return dict(row)

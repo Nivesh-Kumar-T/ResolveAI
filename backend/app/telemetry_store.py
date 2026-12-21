@@ -106,6 +106,8 @@ def read_page(engine: Engine, table: Table, filters: dict, limit: int, before=No
         statement = statement.where(time < end)
     if before is not None:
         statement = statement.where(tuple_(time, table.c.id) < tuple_(*before))
+    if table is tables.logs and filters.get("q"):
+        statement = statement.where(table.c.message.icontains(filters["q"], autoescape=True))
     for field, value in filters.items():
         if field in table.c and value is not None:
             statement = statement.where(table.c[field] == value)

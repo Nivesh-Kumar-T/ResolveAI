@@ -4,7 +4,7 @@ ResolveAI is a 2027 AIML portfolio project for investigating incidents in a dist
 
 ## Project status
 
-The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The private testbed generates labelled telemetry, and ingestion stores logs, metrics and spans in PostgreSQL. Module 4 trains, evaluates and serves a CPU anomaly detector and groups anomalous windows into incidents. Modules 5 and 6 add versioned knowledge indexing, four retrieval strategies and evidence-verified chat. Module 7 adds checkpointed LangGraph incident investigations. Module 8 adds observed service topology and evidence-weighted root cause localization. Module 9 adds incident lifecycle management, reviewer authentication, audit history, report export and reviewed historical indexing.
+The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The private testbed generates labelled telemetry, and ingestion stores logs, metrics and spans in PostgreSQL. Module 4 trains, evaluates and serves a CPU anomaly detector and groups anomalous windows into incidents. Modules 5 and 6 add versioned knowledge indexing, four retrieval strategies and evidence-verified chat. Module 7 adds checkpointed LangGraph incident investigations. Module 8 adds observed service topology and evidence-weighted root cause localization. Module 9 adds incident lifecycle management, reviewer authentication, audit history, report export and reviewed historical indexing. Module 10 delivers the operational dashboard with monitoring, investigations, topology, knowledge, assistant chat, evaluation and local demo controls.
 
 ## Start locally
 
@@ -102,6 +102,10 @@ See the [topology guide](docs/topology.md) for the graph API, scoring configurat
 ## Incident management and human review
 
 See the [incident review guide](docs/incident-review.md) for reviewer credentials, lifecycle transitions, report exports and historical knowledge publication.
+
+## Complete frontend dashboard
+
+See the [dashboard guide](docs/dashboard.md) for local demo configuration, review credentials, page/API contracts, saved evaluation results and Playwright testing.
 
 ## Repository layout
 

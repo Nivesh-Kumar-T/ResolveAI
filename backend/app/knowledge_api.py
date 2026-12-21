@@ -8,7 +8,7 @@ from kombu.exceptions import OperationalError
 from pydantic import HttpUrl
 from sqlalchemy import select
 
-from app.knowledge_models import documents, versions
+from app.knowledge_models import chunks, documents, versions
 from app.evaluation_corpus import evaluation_condition
 from app.knowledge_store import accept, remove
 from app.knowledge_tasks import TASK
@@ -134,3 +134,21 @@ def delete_document(request: Request, document_id: UUID):
     if not remove(request.app.state.engine, document_id):
         raise HTTPException(404)
     return Response(status_code=204)
+
+@router.get("/documents/{document_id}/chunks")
+def preview(request: Request, document_id: UUID, limit: Annotated[int, Query(ge=1, le=50)] = 12,
+            after: Annotated[int, Query(ge=-1)] = -1):
+    eligible = visible_versions(request, versions.c.id).where(versions.c.document_id == document_id)
+    with request.app.state.engine.connect() as connection:
+        if connection.execute(eligible.limit(1)).scalar() is None:
+            raise HTTPException(404)
+        version = connection.execute(eligible.where(versions.c.status == "ready")
+                                     .order_by(versions.c.number.desc()).limit(1)).scalar()
+        if version is None:
+            return {"items": [], "next_after": None, "version_id": None}
+        rows = connection.execute(select(chunks.c.id.label("chunk_id"), chunks.c.ordinal,
+            chunks.c.heading, chunks.c.page, chunks.c.text).where(chunks.c.version_id == version,
+            chunks.c.ordinal > after).order_by(chunks.c.ordinal).limit(limit + 1)).mappings().all()
+        items = [dict(row) for row in rows[:limit]]
+        return {"items": items, "next_after": items[-1]["ordinal"] if len(rows) > limit else None,
+                "version_id": version}

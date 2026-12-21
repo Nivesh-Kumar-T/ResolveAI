@@ -214,8 +214,19 @@ services:
 
   frontend:
     build: ./frontend
+    networks: [default, demo_control]
     environment:
       API_BASE_URL: http://api:8000
+      APP_ENV: ${APP_ENV:-development}
+      DASHBOARD_READ_ONLY: ${DASHBOARD_READ_ONLY:-false}
+      DEMO_ENABLED: ${DEMO_ENABLED:-false}
+      DEMO_BASE_URL: http://demo-controller:8020
+      EVALUATION_ROOT: /evaluation
+    volumes:
+      - ./artifacts/models:/evaluation/models:ro
+      - ./artifacts/training:/evaluation/training:ro
+      - ./artifacts/retrieval:/evaluation/retrieval:ro
+      - ./reports/generated:/evaluation/reports:ro
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     depends_on:
@@ -332,12 +343,15 @@ services:
     <<: *backend
     profiles: [testbed]
     networks: [testbed, telemetry]
-    environment: *telemetry_client
+    environment:
+      <<: *telemetry_client
+      TESTBED_CONTROL_LOCK: /control/runner.lock
     user: "0:0"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
       - testbed_telemetry:/telemetry:ro
+      - testbed_control:/control
       - ./data/generated/inference:/datasets/inference
       - ./data/generated/ground-truth:/datasets/ground-truth
     entrypoint: [python, /workspace/run_scenario.py]
@@ -347,6 +361,32 @@ services:
         condition: service_healthy
       prometheus:
         condition: service_started
+
+  demo-controller:
+    <<: *backend
+    profiles: [demo]
+    networks: [testbed, telemetry, demo_control]
+    environment:
+      <<: *telemetry_client
+      APP_ENV: ${APP_ENV:-development}
+      DEMO_ENABLED: ${DEMO_ENABLED:-false}
+      DASHBOARD_READ_ONLY: ${DASHBOARD_READ_ONLY:-false}
+      DEMO_TOKEN: ${DEMO_TOKEN:-}
+      TESTBED_CONTROL_LOCK: /control/runner.lock
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - testbed_telemetry:/telemetry:ro
+      - testbed_control:/control
+    command: [uvicorn, services.demo_control:create_app, --factory, --host, "0.0.0.0", --port, "8020", --no-access-log]
+    depends_on:
+      gateway:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+      api:
+        condition: service_healthy
 
   telemetry-import:
     <<: *backend
@@ -403,9 +443,12 @@ networks:
     internal: true
   telemetry:
     internal: true
+  demo_control:
+    internal: true
 
 volumes:
   postgres_data:
   testbed_postgres:
   testbed_telemetry:
+  testbed_control:
   knowledge_cache:

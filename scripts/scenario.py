@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import os
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -45,9 +46,9 @@ def exclusive_run():
     # The CLI runs inside a Linux Compose container, including on Windows hosts.
     import fcntl
 
-    GROUND_TRUTH.mkdir(parents=True, exist_ok=True)
-    INFERENCE.mkdir(parents=True, exist_ok=True)
-    with (GROUND_TRUTH / ".runner.lock").open("a") as lock:
+    lock_path = Path(os.getenv("TESTBED_CONTROL_LOCK", str(GROUND_TRUTH / ".runner.lock")))
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
@@ -128,7 +129,7 @@ def verify_outcome(mode: str, rows: list[dict], metric_rows: list[dict], target:
 
 async def run_episode(
     client: httpx2.AsyncClient, seed: int, mode: str, target: str | None,
-    count: int, signals: dict[str, list[dict]], phase_seconds: float = 0,
+    count: int, signals: dict[str, list[dict]], phase_seconds: float = 0, report_progress=progress,
 ) -> dict:
     run_id = str(uuid4())
     rng = Random(f"{seed}:{mode}")
@@ -137,7 +138,7 @@ async def run_episode(
     completed_requests: list[dict] = []
 
     async def phase(name: str, workload: str) -> None:
-        progress("phase_started", scenario=mode, seed=seed, phase=name, run_id=run_id)
+        report_progress("phase_started", scenario=mode, seed=seed, phase=name, run_id=run_id)
         before = await snapshot(client)
         start_ns = time_ns()
         size = max(8, count) if workload == "cascade" else max(4, count) if workload == "saturation" else count
@@ -190,7 +191,7 @@ async def run_episode(
             raise RuntimeError(f"Gateway {signal} did not cover every generated request")
         signals[signal].extend({"run_id": run_id, **row} for row in rows)
     signals["requests"].extend(completed_requests)
-    progress("episode_completed", scenario=mode, seed=seed, requests=len(completed_requests), run_id=run_id)
+    report_progress("episode_completed", scenario=mode, seed=seed, requests=len(completed_requests), run_id=run_id)
     return episode
 
 
@@ -258,6 +259,8 @@ async def run(args: argparse.Namespace) -> None:
 
 def main() -> None:
     args = parse_args()
+    GROUND_TRUTH.mkdir(parents=True, exist_ok=True)
+    INFERENCE.mkdir(parents=True, exist_ok=True)
     with exclusive_run():
         asyncio.run(run(args))
 

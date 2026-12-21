@@ -1,34 +1,25 @@
 "use client";
 
-import { Activity, LayoutGrid, MessageSquare } from "lucide-react";
+import { Activity, LayoutGrid, Waypoints, BookOpen, MessageSquare, FlaskConical, PlayCircle, TriangleAlert, Server } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-
 const links = [
   { href: "/", label: "Overview", icon: LayoutGrid },
-  { href: "/system", label: "System health", icon: Activity },
-  { href: "/knowledge", label: "Knowledge chat", icon: MessageSquare },
+  { href: "/monitoring", label: "Live monitoring", icon: Activity },
+  { href: "/incidents", label: "Incident investigation", icon: TriangleAlert },
+  { href: "/topology", label: "Service topology", icon: Waypoints },
+  { href: "/knowledge", label: "Knowledge base", icon: BookOpen },
+  { href: "/assistant", label: "AI assistant", icon: MessageSquare },
+  { href: "/evaluation", label: "Model evaluation", icon: FlaskConical },
+  { href: "/demo", label: "Local demo control", icon: PlayCircle },
+  { href: "/system", label: "System health", icon: Server },
 ];
-
-export function Navigation() {
+export function Navigation({ demoEnabled, onNavigate }: { demoEnabled: boolean; onNavigate: () => void }) {
   const pathname = usePathname();
-  return (
-    <nav aria-label="Main navigation" className="flex flex-wrap gap-1 lg:flex-col">
-      {links.map(({ href, label, icon: Icon }) => (
-        <Link
-          key={href}
-          href={href}
-          aria-current={pathname === href ? "page" : undefined}
-          className={cn(
-            "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300",
-            pathname === href ? "bg-white/12 text-white" : "text-slate-300 hover:bg-white/8 hover:text-white",
-          )}
-        >
-          <Icon aria-hidden="true" size={17} />
-          {label}
-        </Link>
-      ))}
-    </nav>
-  );
+  return <nav aria-label="Main navigation" className="nav-list">
+    {links.filter(item => item.href !== "/demo" || demoEnabled).map(({ href, label, icon: Icon }) =>
+      <Link key={href} href={href} onClick={onNavigate} aria-current={pathname === href ? "page" : undefined}
+        className={cn("nav-link", pathname === href && "nav-active")}><Icon size={18} aria-hidden="true"/><span>{label}</span></Link>)}
+  </nav>;
 }

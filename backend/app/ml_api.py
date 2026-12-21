@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app import ml_models as tables
 from app.telemetry_api import authorize
-from app.telemetry_types import Service
+from app.telemetry_types import Service, utc
 from app.incident_lifecycle import Lifecycle
 from ml.artifacts import ArtifactError
 
@@ -52,13 +52,23 @@ def status(request: Request) -> dict:
 
 @router.get("/anomalies", response_model=list[Anomaly])
 def anomaly_list(request: Request, service_name: Service | None = None, incident_id: UUID | None = None,
-                 limit: Annotated[int, Query(ge=1, le=250)] = 100) -> list[dict]:
+                 limit: Annotated[int, Query(ge=1, le=250)] = 100,
+                 start: datetime | None = None, end: datetime | None = None) -> list[dict]:
     table = tables.anomalies
     statement = select(table).order_by(table.c.window_end.desc(), table.c.id.desc()).limit(limit)
     if service_name is not None:
         statement = statement.where(table.c.service_name == service_name)
     if incident_id is not None:
         statement = statement.where(table.c.incident_id == incident_id)
+    try:
+        if start is not None:
+            statement = statement.where(table.c.window_end >= utc(start))
+        if end is not None:
+            statement = statement.where(table.c.window_end < utc(end))
+        if start is not None and end is not None and start >= end:
+            raise ValueError
+    except (ValueError, TypeError):
+        raise HTTPException(422)
     with request.app.state.engine.connect() as connection:
         return [dict(row) for row in connection.execute(statement).mappings()]
 
