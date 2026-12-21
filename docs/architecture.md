@@ -26,6 +26,18 @@ This document describes the target design and tracks the implemented foundation 
 - Versioned JSON tree artifacts and preprocessing are verified before an atomic promotion. Deployment mounts exclude the training reports and ground truth. Validation chooses settings and the held-out split produces metrics and plots.
 - Celery Beat schedules database-backed scoring. A watermark and unique service/window key make replays safe. PostgreSQL groups adjacent anomalies by dependency family. The versioned API exposes model status, anomalies, and incidents. See the [ML guide](ml.md).
 
+## Module 7 implementation
+
+- A dedicated investigation queue runs a LangGraph state machine over scoped incident
+  telemetry. Conditional edges collect additional trace evidence before verification.
+- PostgreSQL stores typed application-level state checkpoints and read reservations.
+  Worker recovery resumes from the saved next node, with a shared incident identity and
+  a session advisory lock to prevent concurrent execution.
+- Explicit operational evidence rules rank database errors, downstream failures,
+  availability and latency hypotheses. A configured local or cloud LLM can select among
+  the evidence-derived candidates. Source and excerpt verification precede the structured
+  report. See the [investigation guide](investigation.md).
+
 See the [infrastructure guide](../infra/README.md) for local configuration and verification.
 
 ## Components and ownership

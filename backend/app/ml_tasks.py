@@ -28,7 +28,11 @@ def score_once(settings: Settings) -> dict:
         return {"status": error.status, "message": str(error)}
     engine = build_engine(settings)
     try:
-        return run_inference(engine, settings, bundle)
+        outcome = run_inference(engine, settings, bundle)
+        if settings.investigation_auto_trigger:
+            from app.investigation_tasks import auto_dispatch
+            auto_dispatch(engine, settings)
+        return outcome
     finally:
         engine.dispose()
 

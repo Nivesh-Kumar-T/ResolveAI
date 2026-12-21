@@ -54,6 +54,25 @@ x-ml-environment: &ml_environment
   ML_LOOKBACK_SECONDS: ${ML_LOOKBACK_SECONDS:-600}
   ML_INCIDENT_GAP_SECONDS: ${ML_INCIDENT_GAP_SECONDS:-15}
 
+x-investigation-environment: &investigation_environment
+  INVESTIGATION_AUTO_TRIGGER: ${INVESTIGATION_AUTO_TRIGGER:-false}
+  INVESTIGATION_MAX_ITERATIONS: ${INVESTIGATION_MAX_ITERATIONS:-3}
+  INVESTIGATION_MAX_TOOLS: ${INVESTIGATION_MAX_TOOLS:-24}
+  INVESTIGATION_TOKEN_BUDGET: ${INVESTIGATION_TOKEN_BUDGET:-24000}
+  INVESTIGATION_TIMEOUT_SECONDS: ${INVESTIGATION_TIMEOUT_SECONDS:-240}
+  INVESTIGATION_TOOL_TIMEOUT_SECONDS: ${INVESTIGATION_TOOL_TIMEOUT_SECONDS:-30}
+  INVESTIGATION_TOOL_RETRIES: ${INVESTIGATION_TOOL_RETRIES:-1}
+  INVESTIGATION_TOOL_ROWS: ${INVESTIGATION_TOOL_ROWS:-12}
+
+x-rag-provider-environment: &rag_provider_environment
+  RAG_PROVIDER: ${RAG_PROVIDER:-offline}
+  RAG_CLOUD_URL: ${RAG_CLOUD_URL:-https://api.openai.com/v1}
+  RAG_CLOUD_MODEL: ${RAG_CLOUD_MODEL:-}
+  RAG_CLOUD_API_KEY: ${RAG_CLOUD_API_KEY:-}
+  RAG_OLLAMA_URL: ${RAG_OLLAMA_URL:-http://host.docker.internal:11434}
+  RAG_OLLAMA_MODEL: ${RAG_OLLAMA_MODEL:-}
+  RAG_PROVIDER_TIMEOUT: ${RAG_PROVIDER_TIMEOUT:-90}
+
 services:
   db:
     image: pgvector/pgvector:0.8.1-pg17
@@ -98,7 +117,7 @@ services:
       target: knowledge
     networks: [default, telemetry]
     environment:
-      <<: [*backend_environment, *ml_environment, *kb_environment]
+      <<: [*backend_environment, *ml_environment, *kb_environment, *investigation_environment, *rag_provider_environment]
       TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
       TELEMETRY_LOG_RETENTION_DAYS: ${TELEMETRY_LOG_RETENTION_DAYS:-14}
       TELEMETRY_METRIC_RETENTION_DAYS: ${TELEMETRY_METRIC_RETENTION_DAYS:-30}
@@ -112,13 +131,6 @@ services:
       RAG_CACHE_ENTRIES: ${RAG_CACHE_ENTRIES:-128}
       RAG_MIN_DENSE_SIMILARITY: ${RAG_MIN_DENSE_SIMILARITY:-0.55}
       RAG_MIN_RERANK_SCORE: ${RAG_MIN_RERANK_SCORE:-0}
-      RAG_PROVIDER: ${RAG_PROVIDER:-offline}
-      RAG_CLOUD_URL: ${RAG_CLOUD_URL:-https://api.openai.com/v1}
-      RAG_CLOUD_MODEL: ${RAG_CLOUD_MODEL:-}
-      RAG_CLOUD_API_KEY: ${RAG_CLOUD_API_KEY:-}
-      RAG_OLLAMA_URL: ${RAG_OLLAMA_URL:-http://host.docker.internal:11434}
-      RAG_OLLAMA_MODEL: ${RAG_OLLAMA_MODEL:-}
-      RAG_PROVIDER_TIMEOUT: ${RAG_PROVIDER_TIMEOUT:-90}
     volumes:
       - ./artifacts/models:/models:ro
       - knowledge_cache:/home/resolveai/.cache/huggingface
@@ -138,10 +150,26 @@ services:
   worker:
     <<: *backend
     environment:
-      <<: [*backend_environment, *ml_environment, *kb_environment]
+      <<: [*backend_environment, *ml_environment, *kb_environment, *investigation_environment, *rag_provider_environment]
     volumes:
       - ./artifacts/models:/models:ro
     command: [celery, --app, "app.worker_entrypoint:celery_app", worker, --queues, celery, --concurrency, "1", --loglevel, INFO]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, 'celery --app app.worker_entrypoint:celery_app inspect --timeout 3 --destination "celery@$$(hostname)" ping']
+      interval: 10s
+      timeout: 7s
+      retries: 8
+
+  investigation-worker:
+    <<: *backend
+    environment:
+      <<: [*backend_environment, *investigation_environment, *rag_provider_environment]
+    command: [celery, --app, "app.worker_entrypoint:celery_app", worker, --queues, investigation, --concurrency, "1", --loglevel, INFO]
     depends_on:
       migrate:
         condition: service_completed_successfully

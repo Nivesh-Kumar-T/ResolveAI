@@ -3,13 +3,15 @@ import hashlib
 import json
 import re
 from collections import OrderedDict
+from datetime import datetime
 from functools import lru_cache
 from threading import RLock
 from time import perf_counter
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, func, literal_column, select
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import and_, func, literal_column, select, text
+from app.telemetry_types import utc
 
 from app.knowledge_embedding import REVISION, embed, encoder
 from app.knowledge_models import chunks, documents, versions
@@ -29,6 +31,12 @@ class RetrievalQuery(BaseModel):
     document_type: Literal["runbook", "incident", "documentation", "other"] | None = None
     rewrite: bool = True
     parent_child: bool = False
+    observed_before: datetime | None = None
+
+    @field_validator("observed_before")
+    @classmethod
+    def normalize_cutoff(cls, value):
+        return utc(value) if value is not None else None
 
 
 def rewrite_query(query: str, enabled: bool) -> tuple[str, str]:
@@ -61,9 +69,12 @@ def reciprocal_rank_fusion(rankings: list[list[dict]], constant: int = 60) -> li
     return sorted(records.values(), key=lambda item: (-item["rrf_score"], str(item["chunk_id"])))
 
 
-def latest_ready():
-    return (select(versions.c.document_id, func.max(versions.c.number).label("number"))
-            .where(versions.c.status == "ready").group_by(versions.c.document_id).subquery())
+def latest_ready(observed_before=None):
+    statement = select(versions.c.document_id, func.max(versions.c.number).label("number")).where(
+        versions.c.status == "ready")
+    if observed_before:
+        statement = statement.where(versions.c.observed_at < observed_before)
+    return statement.group_by(versions.c.document_id).subquery()
 
 
 def scope_conditions(query: RetrievalQuery):
@@ -72,11 +83,13 @@ def scope_conditions(query: RetrievalQuery):
         conditions.append(versions.c.service_name == query.service_name)
     if query.document_type:
         conditions.append(versions.c.document_type == query.document_type)
+    if query.observed_before:
+        conditions.append(versions.c.observed_at < query.observed_before)
     return conditions
 
 
 def scoped_versions(query: RetrievalQuery):
-    latest = latest_ready()
+    latest = latest_ready(query.observed_before)
     return versions.join(latest, and_(versions.c.document_id == latest.c.document_id,
                                       versions.c.number == latest.c.number)).join(documents)
 
@@ -110,13 +123,17 @@ class Retriever:
         self.cache = OrderedDict()
         self.lock = RLock()
 
-    def retrieve(self, query: RetrievalQuery, *, use_cache: bool = True) -> dict:
+    def retrieve(self, query: RetrievalQuery, *, use_cache: bool = True, statement_timeout_ms: int | None = None) -> dict:
         started = perf_counter()
         top_k = query.top_k or self.settings.rag_default_top_k
         candidate_k = max(top_k, self.settings.rag_candidate_k)
         dense_query, lexical_query = rewrite_query(query.query, query.rewrite)
         # A repeatable-read snapshot keeps ranking and corpus fingerprint consistent.
         with self.engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection, connection.begin():
+            connection.execute(text("SET TRANSACTION READ ONLY"))
+            if statement_timeout_ms is not None:
+                connection.execute(text("SELECT set_config('statement_timeout', :timeout, true)"),
+                                   {"timeout": str(max(1, min(90000, int(statement_timeout_ms))))})
             fingerprint = corpus_version(connection, query)
             key = (fingerprint, query.model_dump_json(), top_k, candidate_k, RERANK_REVISION)
             with self.lock:

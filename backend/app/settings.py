@@ -55,6 +55,15 @@ class Settings(BaseSettings):
     rag_ollama_model: str = ""
     rag_provider_timeout: int = Field(default=90, ge=1, le=180)
 
+    investigation_auto_trigger: bool = False
+    investigation_max_iterations: int = Field(default=3, ge=1, le=5)
+    investigation_max_tools: int = Field(default=24, ge=4, le=50)
+    investigation_token_budget: int = Field(default=24000, ge=1000, le=30000)
+    investigation_timeout_seconds: int = Field(default=240, ge=10, le=600)
+    investigation_tool_timeout_seconds: int = Field(default=30, ge=1, le=90)
+    investigation_tool_retries: int = Field(default=1, ge=0, le=2)
+    investigation_tool_rows: int = Field(default=12, ge=1, le=30)
+
     @field_validator("telemetry_api_token", mode="before")
     @classmethod
     def unset_empty_token(cls, value):

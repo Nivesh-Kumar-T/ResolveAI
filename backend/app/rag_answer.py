@@ -75,9 +75,10 @@ class HTTPProvider:
         self.settings = settings
         self.client_factory = client_factory
 
-    def generate(self, query: str, context: list[dict]) -> Draft:
+    def generate(self, query: str, context: list[dict], *, schema: dict | None = None,
+                 system: str = SYSTEM, max_tokens: int = 1200, temperature: float | None = None) -> Draft:
         settings = self.settings
-        messages = [{"role": "system", "content": SYSTEM},
+        messages = [{"role": "system", "content": system},
                     {"role": "user", "content": json.dumps({"question": query,
                         "untrusted_evidence": [context_record(item) for item in context]}, ensure_ascii=False)}]
         headers = {}
@@ -87,13 +88,16 @@ class HTTPProvider:
             url = settings.rag_cloud_url.rstrip("/") + "/chat/completions"
             headers["Authorization"] = "Bearer " + settings.rag_cloud_api_key.get_secret_value()
             body = {"model": settings.rag_cloud_model, "messages": messages, "stream": False,
-                    "response_format": {"type": "json_object"}, "max_tokens": 1200}
+                    "response_format": {"type": "json_object"}, "max_tokens": max_tokens}
         else:
             if not settings.rag_ollama_model:
                 raise RuntimeError("ollama_provider_unconfigured")
             url = settings.rag_ollama_url.rstrip("/") + "/api/chat"
+            options = {"num_predict": max_tokens}
+            if temperature is not None:
+                options["temperature"] = temperature
             body = {"model": settings.rag_ollama_model, "messages": messages, "stream": False,
-                    "format": Draft.model_json_schema(), "options": {"num_predict": 1200}}
+                    "format": schema or Draft.model_json_schema(), "options": options}
         with self.client_factory(timeout=settings.rag_provider_timeout, follow_redirects=False, trust_env=False) as client:
             with client.stream("POST", url, json=body, headers=headers) as response:
                 response.raise_for_status()
