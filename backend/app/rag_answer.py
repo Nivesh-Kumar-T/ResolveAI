@@ -74,9 +74,10 @@ ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
 
 
 class HTTPProvider:
-    def __init__(self, settings, client_factory=httpx2.Client):
+    def __init__(self, settings, client_factory=httpx2.Client, usage_callback=None):
         self.settings = settings
         self.client_factory = client_factory
+        self.usage_callback = usage_callback
 
     def generate(self, query: str, context: list[dict], *, schema: dict | None = None,
                  system: str = SYSTEM, max_tokens: int = 1200, temperature: float | None = None) -> Draft:
@@ -116,6 +117,12 @@ class HTTPProvider:
                         raise ValueError("provider_response_limit")
                     payload.extend(block)
         result = json.loads(payload)
+        if self.usage_callback is not None:
+            usage = result.get("usage", {}) if settings.rag_provider == "cloud" else result
+            if not isinstance(usage, dict):
+                usage = {}
+            self.usage_callback(usage.get("prompt_tokens", usage.get("prompt_eval_count")),
+                                usage.get("completion_tokens", usage.get("eval_count")))
         content = (result["choices"][0]["message"]["content"] if settings.rag_provider == "cloud"
                    else result["message"]["content"])
         return response_model.model_validate_json(content)

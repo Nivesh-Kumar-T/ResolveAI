@@ -156,6 +156,10 @@ class Workflow:
         state.decision_summary = f"Ranked {len(state.hypotheses)} evidence-derived hypotheses."
         state.next_node = "verifier"
 
+    def supplemental_context(self, state):
+        """Optional already-collected evidence for controlled evaluation variants."""
+        return []
+
     def provider_choice(self, state, candidate):
         if state.provider == "offline":
             return candidate
@@ -171,6 +175,10 @@ class Workflow:
         available_budget = max(0, min(3000, state.token_budget - state.tokens_used - 3500))
         for identifier in support_ids:
             item = records[identifier]
+            entry = {"chunk_id": item.id, "heading": item.source, "source_key": item.source_id, "text": item.text}
+            if size([*context, entry]) <= available_budget:
+                context.append(entry)
+        for item in self.supplemental_context(state):
             entry = {"chunk_id": item.id, "heading": item.source, "source_key": item.source_id, "text": item.text}
             if size([*context, entry]) <= available_budget:
                 context.append(entry)

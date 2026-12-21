@@ -6,6 +6,8 @@ ResolveAI is a 2027 AIML portfolio project for investigating incidents in a dist
 
 The dashboard reads live API readiness, including PostgreSQL with pgvector and Redis. The private testbed generates labelled telemetry, and ingestion stores logs, metrics and spans in PostgreSQL. Module 4 trains, evaluates and serves a CPU anomaly detector and groups anomalous windows into incidents. Modules 5 and 6 add versioned knowledge indexing, four retrieval strategies and evidence-verified chat. Module 7 adds checkpointed LangGraph incident investigations. Module 8 adds observed service topology and evidence-weighted root cause localization. Module 9 adds incident lifecycle management, reviewer authentication, audit history, report export and reviewed historical indexing. Module 10 delivers the operational dashboard with monitoring, investigations, topology, knowledge, assistant chat, evaluation and local demo controls.
 
+Module 11 adds the comprehensive AI benchmark, automated generation of 108 testbed episodes, held-out comparisons, evaluation stress fixtures, ablations and model evaluation dashboard reports.
+
 ## Start locally
 
 Run these commands from the repository root with Docker running in Linux container mode and Docker Compose v2 or later available. Windows can use Docker Desktop.
@@ -106,6 +108,17 @@ See the [incident review guide](docs/incident-review.md) for reviewer credential
 ## Complete frontend dashboard
 
 See the [dashboard guide](docs/dashboard.md) for local demo configuration, review credentials, page/API contracts, saved evaluation results and Playwright testing.
+
+## Comprehensive AI benchmark
+
+From the repository root, start a migrated local PostgreSQL instance and install the locked CPU knowledge and ML dependencies as described in the [evaluation guide](docs/evaluation.md). Then run:
+
+```powershell
+$env:PYTHONPATH='backend;.'
+& backend/.venv/Scripts/python.exe -m evaluation.benchmark --mode quick --suite all
+```
+
+The CLI generates testbed data when no dataset is selected, indexes missing frozen canonical sources, and writes measured JSON, CSV, plots and reports. For 108 episodes, use `--mode full`. See the guide for local Ollama, explicit cloud budgets, individual suites and held-out evaluation.
 
 ## Repository layout
 

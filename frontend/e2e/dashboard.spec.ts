@@ -139,3 +139,31 @@ test("production disables demo controls", async({page},testInfo)=>{
   await expect(page.getByText("Local demo controls are disabled",{exact:true})).toBeVisible();
   expect((await page.request.post("/api/demo/run",{data:{scenario:"timeout",requests:8}})).status()).toBe(403);
 });
+
+test("saved comprehensive benchmark renders only aggregate metrics", async({page})=>{
+  test.skip(!process.env.PLAYWRIGHT_BENCHMARK,"Requires actual Module 11 benchmark output");
+  const response=await page.request.get("/api/evaluation");
+  expect(response.status()).toBe(200);
+  const payload=await response.json();
+  const run=payload.benchmarks.find((row:{suite:string;provider:string;mode:string})=>row.suite==="all"&&row.provider==="offline"&&row.mode==="full")
+    ??payload.benchmarks.find((row:{suite:string;provider:string})=>row.suite==="all"&&row.provider==="offline");
+  expect(run).toBeTruthy();
+  expect(run.diagnosis.length).toBeGreaterThanOrEqual(6);
+  expect(run.retrieval.rows.length).toBeGreaterThanOrEqual(4);
+  expect(run.ml.length).toBe(3);
+  expect(JSON.stringify(run)).not.toMatch(/"(?:fault_service|seeds|raw_predictions|audit_support|case_manifest)"/);
+  await page.goto("/evaluation");
+  await expect(page.getByRole("heading",{name:"Comprehensive AI benchmark"})).toBeVisible();
+  await page.getByLabel("Benchmark run").selectOption(run.run_id);
+  await expect(page.getByRole("cell",{name:"F · Verified topology agent",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Benchmark retrieval and ablations"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Benchmark anomaly detection"})).toBeVisible();
+  await page.getByRole("button",{name:"Evidence and safety",exact:true}).click();
+  await expect(page.getByRole("columnheader",{name:"Citation precision",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Performance",exact:true}).click();
+  await expect(page.getByRole("columnheader",{name:"Input tokens",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Diagnosis accuracy",exact:true}).click();
+  await page.getByText("Evaluation limitations",{exact:true}).click();
+  await expect(page.getByText(/Citation precision and evidence coverage use deterministic/)).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2)).toBe(true);
+});

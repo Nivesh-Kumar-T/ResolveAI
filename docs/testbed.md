@@ -11,10 +11,13 @@ From the repository root, with Docker running in Linux container mode and the lo
 ```powershell
 docker compose --profile testbed run --build --rm scenario --mode quick
 docker compose --profile testbed run --rm scenario --mode benchmark --seed 42 --seed 73
+docker compose --profile testbed run --rm scenario --mode ai-benchmark
 docker compose --profile testbed run --build --rm testbed-check
 ```
 
 Quick uses one seed and six requests per phase. Benchmark defaults to three seeds and 24 requests per phase. Both modes default to all eight supported scenario classes. Each run verifies readiness, executes baseline, fault or healthy control, and recovery, and verifies the expected outcomes before publishing. The runner prints JSON progress to stderr and the dataset ID and row counts to stdout.
+
+AI benchmark mode defaults to 12 distinct seeds, eight requests per phase and nine scenario classes (108 episodes), including simultaneous faults. It rotates supported targets for database, latency, outage and saturation faults, and stores a measured-impact severity label in the private episode labels. See [Module 11 evaluation](evaluation.md).
 
 Use `--scenarios healthy database timeout` to select a subset, `--seed` repeatably to select seeds, or `--requests` to set requests per phase. Saturation and cascade use a minimum burst of four and eight requests respectively. The seed controls item selection and scenario order. IDs, timestamps, and durations are measured or generated at runtime.
 
@@ -34,8 +37,9 @@ docker compose --profile testbed run --rm scenario --fault timeout --seed 42 --v
 | `invalid` | Payment Service sends a successful HTTP response with a malformed business payload. Order Service rejects it and Gateway reports HTTP 502. |
 | `saturation` | Payment Service reduces its admission limit to two requests and holds each slot briefly. Excess requests return HTTP 503. |
 | `cascade` | One slow Payment Service fault keeps Order Service admission slots occupied. The gateway observes dependency timeouts and order capacity failures. |
+| `multiple` | Gateway latency and Payment Service outage are active at the same time. Checkout requests are delayed and return HTTP 503. This scenario is included by default in AI benchmark mode only. |
 
-Controls exist only when `APP_ENV=test` and `TESTBED_LOCAL=1`. One fault can be active per controller. The runner applies one fault per episode and clears it in a `finally` block. Each fault also expires automatically. Concurrent dataset runs share a lock so their fault and metric windows cannot overlap.
+Controls exist only when `APP_ENV=test` and `TESTBED_LOCAL=1`. One fault can be active per controller. For ordinary scenarios the runner applies one fault per episode; the simultaneous scenario activates two distinct services. Recovery clears all activated faults in a `finally` block and each fault also expires automatically. Concurrent dataset runs share a lock so their fault and metric windows cannot overlap.
 
 ## Signals and data access
 

@@ -20,6 +20,8 @@ Module 1 provides the Compose entry points in the [README](../README.md). Module
 
 Keep a small set of synthetic test fixtures in source control and write generated data, trained models and evaluation outputs under the ignored directories described in [the architecture](architecture.md) and [.gitignore](../.gitignore). Keep metric results tied to an evaluation manifest. Choose quality thresholds on validation data and freeze them before held-out scoring.
 
+Module 11 delivers the [comprehensive AI evaluation suite](evaluation.md), including 108-episode generation, chronological splits, six diagnosis strategies, four ablations, replay stress fixtures, CPU benchmarking and dashboard aggregate reports. Security hardening and delivery remain subsequent milestones.
+
 ## Interview topics by milestone
 
 | Modules | Concepts |

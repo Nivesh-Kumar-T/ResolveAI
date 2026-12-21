@@ -136,7 +136,8 @@ def test_provider_contract(settings, mode):
             pass
         def iter_bytes(self):
             message = {"content": draft.model_dump_json()}
-            data = {"choices": [{"message": message}]} if mode == "cloud" else {"message": message}
+            data = ({"choices": [{"message": message}], "usage": {"prompt_tokens": 15, "completion_tokens": 7}}
+                    if mode == "cloud" else {"message": message, "prompt_eval_count": 15, "eval_count": 7})
             yield json.dumps(data).encode()
 
     class Client:
@@ -150,8 +151,10 @@ def test_provider_contract(settings, mode):
             captured.update(url=url, **kwargs)
             return Response()
 
-    provider = HTTPProvider(configured, Client)
+    usage = []
+    provider = HTTPProvider(configured, Client, usage_callback=lambda prompt, completion: usage.append((prompt, completion)))
     assert provider.generate("fixture question", [hit]) == draft
+    assert usage == [(15, 7)]
     assert captured["url"].endswith("/chat/completions" if mode == "cloud" else "/api/chat")
     assert captured["json"]["messages"][0]["role"] == "system"
     assert "untrusted_evidence" in captured["json"]["messages"][1]["content"]

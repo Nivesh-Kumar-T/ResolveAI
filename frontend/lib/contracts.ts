@@ -49,7 +49,12 @@ export type Chunk = { chunk_id: string; ordinal: number; heading: string | null;
 export type Retrieval = { hits: Chunk[]; latency_ms: number; corpus_version: string };
 export type Answer = { answer: string; citations: (Chunk & { filename: string; version: number })[];
   evidence_excerpts: { chunk_id: string; excerpt: string }[]; limitations: string[]; provider: string; abstained: boolean };
-export type Evaluation = { ml: { version: string | null; rows: { method: string; precision: number | null; recall: number | null;
+export type BenchmarkMetric = { method: string | null; [key: string]: number | string | null };
+export type BenchmarkRun = { run_id: string | null; benchmark_version: string | null; mode: string | null; suite: string | null; split: string | null;
+  provider: string | null; model: string | null; dataset_episodes: number | null; heldout_episodes: number | null;
+  diagnosis: BenchmarkMetric[]; retrieval: { label_status: string | null; top_k: number | null; rows: BenchmarkMetric[] };
+  ml: BenchmarkMetric[]; limitations: string[] };
+export type Evaluation = { benchmarks: BenchmarkRun[]; ml: { version: string | null; rows: { method: string; precision: number | null; recall: number | null;
   f1: number | null; pr_auc: number | null; windows: number | null; false_alerts_per_hour: number | null; incident_f1: number | null;
   detection_delay_seconds: number | null }[] }; retrieval: { top_k: number | null; label_status: string | null; rows: {
   strategy: string; questions: number | null; recall_at_k: number | null; mrr_at_k: number | null; ndcg_at_k: number | null;

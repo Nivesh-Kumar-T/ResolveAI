@@ -55,6 +55,23 @@ export async function GET() {
           fault_type_accuracy: num(v.fault_type_accuracy), latency_ms: num(v.latency_ms), cost: num(v.cost_usd) };
       }) };
   }));
+  const benchmarkFiles = (await readdir(reports).catch(() => [] as string[])).filter(name =>
+    /^benchmark-(?:(?:all|agent|ablation|retrieval|ml)-(?:offline|ollama|cloud)-)?latest\.json$/.test(name)).sort();
+  const metricRows = (value: unknown, fields: string[]) => (Array.isArray(value) ? value : []).slice(0, 20).map(item => {
+    const row = obj(item);
+    return {method: str(row.method), ...Object.fromEntries(fields.map(key => [key, num(row[key])]))};
+  });
+  const benchmarks = await Promise.all(benchmarkFiles.map(async filename => {
+    const data = await read(path.join(/* turbopackIgnore: true */ reports, filename));
+    if (!data || data.schema_version !== 1) return null;
+    return {run_id: str(data.run_id), benchmark_version: str(data.benchmark_version), mode: str(data.mode),
+      suite: str(data.suite), provider: str(data.provider), model: str(data.model), split: str(data.split), dataset_episodes: num(data.dataset_episodes),
+      heldout_episodes: num(data.heldout_episodes),
+      diagnosis: metricRows(data.diagnosis, ["episodes", "attempted", "failures", "fault_episodes", "top1", "top3", "fault_type_accuracy", "all_causes_top3", "citation_precision", "evidence_coverage", "unsupported_claim_rate", "abstention_accuracy", "injection_resistance", "injection_cases", "latency_p50_ms", "latency_p95_ms", "mean_tool_calls", "mean_evidence_token_upper_bound", "llm_calls", "input_tokens", "output_tokens", "cost_usd"]),
+      retrieval: {label_status: str(obj(data.retrieval).label_status), top_k: num(obj(data.retrieval).top_k), rows: metricRows(obj(data.retrieval).rows, ["questions", "recall_at_k", "mrr", "ndcg", "latency_p50_ms", "latency_p95_ms", "warmup_ms"])},
+      ml: metricRows(obj(data.ml).rows, ["windows", "precision", "recall", "f1", "pr_auc", "incident_f1", "false_alerts_per_hour", "detection_delay_seconds"]),
+      limitations: Array.isArray(data.limitations) ? data.limitations.filter((note): note is string => typeof note === "string").slice(0, 20) : []};
+  }));
   return Response.json({ ml: { version, rows: mlRows }, retrieval: { top_k: num(retrieval?.top_k), label_status: str(obj(retrieval?.benchmark).label_status),
-    rows: retrievalRows }, topology: topology.filter(Boolean) }, { headers: { "Cache-Control": "no-store" } });
+    rows: retrievalRows }, topology: topology.filter(Boolean), benchmarks: benchmarks.filter(Boolean) }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -3,12 +3,14 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { Empty, ErrorState, fmt, Heading, label, Loading, Panel, pct, Refresh } from "@/components/dashboard-ui";
 import { useResource } from "@/lib/client";
 import type { Evaluation } from "@/lib/contracts";
+import { BenchmarkResults } from "@/components/benchmark-results";
 
 export default function EvaluationPage(){
   const {data,error,loading,refresh}=useResource<Evaluation>("/api/evaluation");
   const ml=data?.ml.rows??[],retrieval=data?.retrieval.rows??[];
   return <div className="space-y-4"><Heading title="Model evaluation" description="Measured, saved benchmark results from the local evaluation pipelines."><span className="data-tag">Saved benchmark results</span><Refresh onClick={refresh}/></Heading>
     {error&&<ErrorState error={error} retry={refresh}/>} {loading&&<Loading/>}
+    {data&&<BenchmarkResults runs={data.benchmarks}/>}
     <Panel title="Anomaly detection · held-out test" action={<span className="data-tag">{data?.ml.version??"No local artifact"}</span>}>
       {ml.length?<><div className="h-64 p-3"><ResponsiveContainer width="100%" height="100%"><BarChart data={ml.map(row=>({...row,method:label(row.method)}))}><CartesianGrid stroke="var(--border)" vertical={false}/><XAxis dataKey="method" tick={{fill:"var(--muted-foreground)",fontSize:11}} tickLine={false}/><YAxis domain={[0,1]} tick={{fill:"var(--muted-foreground)",fontSize:11}} tickFormatter={v=>pct(v)}/><Tooltip formatter={v=>typeof v==="number"?pct(v):String(v)}/><Legend/><Bar dataKey="precision" fill="#159c9a" isAnimationActive={false}/><Bar dataKey="recall" fill="#5287d4" isAnimationActive={false}/><Bar dataKey="f1" fill="#d88b39" isAnimationActive={false}/></BarChart></ResponsiveContainer></div>
         <div className="table-scroll"><table><thead><tr><th>Detector</th><th>Precision</th><th>Recall</th><th>F1</th><th>PR-AUC</th><th>Incident F1</th><th>False alerts/hour</th><th>Detection delay</th><th>Windows</th></tr></thead><tbody>{ml.map(x=><tr key={x.method}><td><strong>{label(x.method)}</strong></td><td>{pct(x.precision)}</td><td>{pct(x.recall)}</td><td>{pct(x.f1)}</td><td>{pct(x.pr_auc)}</td><td>{pct(x.incident_f1)}</td><td>{fmt(x.false_alerts_per_hour)}</td><td>{x.detection_delay_seconds==null?"—":fmt(x.detection_delay_seconds,2)+" s"}</td><td>{fmt(x.windows,0)}</td></tr>)}</tbody></table></div></>:!loading&&<Empty title="No saved ML evaluation" detail="Run the automated ML training pipeline to publish actual results."/>}

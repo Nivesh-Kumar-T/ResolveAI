@@ -28,8 +28,10 @@ SCENARIOS = {
     "saturation": "payment",
     "cascade": "payment",
     "error": "payment",
+    "multiple": "payment",
 }
-DEFAULT_SCENARIOS = tuple(name for name in SCENARIOS if name != "error")
+DEFAULT_SCENARIOS = tuple(name for name in SCENARIOS if name not in {"error", "multiple"})
+AI_SCENARIOS = (*DEFAULT_SCENARIOS, "multiple")
 GATEWAY = "http://gateway:8010"
 FAULT_TTL = 12
 INFERENCE = Path("/datasets/inference")
@@ -116,10 +118,11 @@ def verify_outcome(mode: str, rows: list[dict], metric_rows: list[dict], target:
     expected_codes = {
         "healthy": {201}, "database": {503}, "timeout": {504}, "latency": {201},
         "outage": {503}, "invalid": {502}, "saturation": {201, 503}, "cascade": {503, 504}, "error": {502},
+        "multiple": {503},
     }
     if codes != expected_codes[mode]:
         raise RuntimeError(f"{mode} produced HTTP statuses {sorted(codes)}; expected {sorted(expected_codes[mode])}")
-    if mode == "latency" and min(row["duration_ms"] for row in rows) < 200:
+    if mode in {"latency", "multiple"} and min(row["duration_ms"] for row in rows) < 200:
         raise RuntimeError("Injected latency was not observed")
     if mode == "database" and not any(
         row["service"] == target and row["db_connection_errors"] > 0 for row in metric_rows
@@ -164,12 +167,36 @@ async def run_episode(
             "name": name, "start_ns": start_ns, "end_ns": end_ns, "traffic_end_ns": traffic_end_ns,
             "is_fault": name == "fault" and target is not None, "request_count": len(requests),
         })
+        if name == "fault":
+            failure_fraction = sum(row["status_code"] >= 500 for row in requests) / len(requests)
+            episode["severity"] = ("none" if target is None else "high" if failure_fraction >= .75
+                                   else "medium" if failure_fraction >= .25 else "low")
         signals["metrics"].extend(metric_rows)
         completed_requests.extend(requests)
 
     await phase("baseline", "healthy")
     if target is None:
         await phase("fault", "healthy")
+    elif mode == "multiple":
+        # Simultaneous gateway latency and payment outage. Both are observable on checkout requests.
+        activated = []
+        episode["faults"] = []
+        try:
+            for service, fault in (("gateway", "latency"), ("payment", "outage")):
+                timing = await control(client, service, fault)
+                activated.append(service)
+                episode["faults"].append({"service": service, "mode": fault, **timing})
+            episode["fault"] = {"started_ns": max(item["started_ns"] for item in episode["faults"]),
+                                "expires_ns": min(item["expires_ns"] for item in episode["faults"])}
+            await phase("fault", mode)
+            if episode["phases"][-1]["traffic_end_ns"] >= episode["fault"]["expires_ns"]:
+                raise RuntimeError("A simultaneous fault expired before traffic completed")
+        finally:
+            cleared = await asyncio.gather(*(control(client, service) for service in activated))
+            for fault, timing in zip(episode["faults"], cleared, strict=True):
+                fault.update(timing)
+            if cleared and "fault" in episode:
+                episode["fault"]["cleared_ns"] = max(item["cleared_ns"] for item in cleared)
     else:
         episode["fault"] = await control(client, target, mode)
         try:
@@ -197,24 +224,28 @@ async def run_episode(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("quick", "benchmark"), default="quick")
+    parser.add_argument("--mode", choices=("quick", "benchmark", "ai-benchmark"), default="quick")
     scenario_args = parser.add_mutually_exclusive_group()
     scenario_args.add_argument("--scenarios", choices=SCENARIOS, nargs="+")
     scenario_args.add_argument("--fault", choices=SCENARIOS, help="select a single scenario")
     parser.add_argument("--target", choices=ROLES, help="override the target for a single --fault")
     parser.add_argument("--seed", type=int, action="append", help="repeat for multiple seeds")
     parser.add_argument("--requests", type=int, help="requests per phase")
-    parser.add_argument("--phase-seconds", type=float, default=0, help="spread traffic waves across this many seconds")
+    parser.add_argument("--phase-seconds", type=float, help="spread traffic waves across this many seconds")
     parser.add_argument("--recover", action="store_true", help="clear all faults and check readiness")
     parser.add_argument("--ingest", action="store_true", help="import the published inference dataset into PostgreSQL")
     parser.add_argument("--verify", action="store_true", help="retained for existing commands; verification is automatic")
     args = parser.parse_args()
     if args.target and (not args.fault or args.fault not in FAULTS_BY_ROLE[args.target]):
         parser.error("--target must support the single requested --fault")
-    args.seeds = args.seed if args.seed is not None else ([42] if args.mode == "quick" else [42, 43, 44])
-    args.scenarios = [args.fault] if args.fault else list(dict.fromkeys(args.scenarios or DEFAULT_SCENARIOS))
+    args.seeds = args.seed if args.seed is not None else (list(range(1100, 1112)) if args.mode == "ai-benchmark" else [42] if args.mode == "quick" else [42, 43, 44])
+    args.scenarios = [args.fault] if args.fault else list(dict.fromkeys(args.scenarios or (AI_SCENARIOS if args.mode == "ai-benchmark" else DEFAULT_SCENARIOS)))
     if args.requests is None:
-        args.requests = 6 if args.mode == "quick" else 24
+        args.requests = 8 if args.mode == "ai-benchmark" else 6 if args.mode == "quick" else 24
+    if args.phase_seconds is None:
+        args.phase_seconds = .75 if args.mode == "ai-benchmark" else 0
+    if len(set(args.seeds)) != len(args.seeds):
+        parser.error("Seeds must be distinct chronological groups")
     if not 2 <= args.requests <= 48 or len(args.seeds) * len(args.scenarios) * args.requests > 2500:
         parser.error("Use 2 to 48 requests per phase and at most 2500 requests per phase across the matrix")
     if not 0 <= args.phase_seconds <= 4:
@@ -239,8 +270,12 @@ async def run(args: argparse.Namespace) -> None:
             modes = args.scenarios.copy()
             Random(seed).shuffle(modes)
             for mode in modes:
+                target = args.target or SCENARIOS[mode]
+                if args.mode == "ai-benchmark" and mode in {"database", "latency", "outage", "saturation"} and not args.target:
+                    supported = sorted(role for role in ROLES if mode in FAULTS_BY_ROLE[role])
+                    target = supported[seed % len(supported)]
                 episodes.append(await run_episode(
-                    client, seed, mode, args.target or SCENARIOS[mode], args.requests, signals, args.phase_seconds,
+                    client, seed, mode, target, args.requests, signals, args.phase_seconds,
                 ))
         publish(INFERENCE, GROUND_TRUTH, dataset_id, signals, episodes, {
             "mode": args.mode, "seeds": args.seeds, "scenarios": args.scenarios,
