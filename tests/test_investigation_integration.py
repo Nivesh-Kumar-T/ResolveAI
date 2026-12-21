@@ -9,6 +9,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app import knowledge_models as kb, ml_models, telemetry_models as telemetry
 from app.database import Base, build_engine
+from app.incident_models import audit_events
 from app.investigation_models import checkpoints, investigations
 from app.investigation_store import accept, cancel, events_after, get, pending_incidents, run_investigation, save
 from app.investigation_types import InvestigationState, ToolCall, ToolRecord
@@ -33,7 +34,7 @@ def isolated():
         connection.execute(CreateSchema(schema))
     scoped = engine.execution_options(schema_translate_map={None: schema})
     Base.metadata.create_all(scoped, tables=[ml_models.incidents, ml_models.anomalies, telemetry.logs, telemetry.metrics, telemetry.traces,
-                                             kb.documents, kb.versions, kb.chunks, investigations, checkpoints])
+                                             kb.documents, kb.versions, kb.chunks, investigations, checkpoints, audit_events])
     try:
         yield scoped, settings
     finally:

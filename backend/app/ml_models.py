@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Index, Integer, String, Table, UniqueConstraint, Uuid
+from sqlalchemy import CheckConstraint, Column, DateTime, Float, ForeignKey, Index, Integer, String, Table, UniqueConstraint, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.database import Base
@@ -10,6 +10,12 @@ incidents = Table(
     Column("first_seen_at", DateTime(timezone=True), nullable=False),
     Column("last_seen_at", DateTime(timezone=True), nullable=False),
     Column("closed_at", DateTime(timezone=True)),
+    Column("lifecycle_state", String(20), nullable=False, server_default="DETECTED"),
+    Column("review_version", Integer, nullable=False, server_default="0"),
+    Column("history_job_id", Uuid),
+    CheckConstraint("lifecycle_state IN ('DETECTED','INVESTIGATING','REVIEW_REQUIRED','ACKNOWLEDGED','RESOLVED','CLOSED')",
+                    name="ck_incident_lifecycle"),
+    Index("ix_ml_incidents_lifecycle", "lifecycle_state", "last_seen_at"),
     Column("affected_services", JSONB, nullable=False),
     Column("anomaly_count", Integer, nullable=False),
     Column("peak_score", Float, nullable=False),

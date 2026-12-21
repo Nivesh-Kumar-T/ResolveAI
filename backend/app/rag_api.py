@@ -8,6 +8,7 @@ from sqlalchemy import select
 from uuid import UUID
 
 from app.knowledge_models import chunks, documents, versions
+from app.evaluation_corpus import evaluation_condition
 from app.rag_answer import generate_answer
 from app.rag_retrieval import RetrievalQuery, Retriever
 from app.telemetry_api import authorize
@@ -70,6 +71,8 @@ def citation(request: Request, chunk_id: UUID):
                         versions.c.document_type)
                  .select_from(chunks.join(versions).join(documents))
                  .where(chunks.c.id == chunk_id, versions.c.status == "ready"))
+    if request.app.state.settings.kb_evaluation_mode:
+        statement = statement.where(evaluation_condition(documents, versions))
     with request.app.state.engine.connect() as connection:
         row = connection.execute(statement).mappings().first()
         if row is None:

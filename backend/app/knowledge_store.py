@@ -1,5 +1,7 @@
 """Transactional acceptance, background indexing and document deletion."""
+from contextlib import nullcontext
 from datetime import UTC, datetime
+import json
 from hashlib import sha256
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -9,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.knowledge_embedding import REVISION, chunk_sections, embed, encoder
 from app.knowledge_models import chunks, documents, versions
 from app.knowledge_parse import extract, validate_file
+from app.evaluation_corpus import REVIEWED_PREFIX, canonical
 
 
 def digest(data: bytes) -> str:
@@ -17,14 +20,31 @@ def digest(data: bytes) -> str:
 
 def accept(engine, settings, source_key: str, filename: str, payload: bytes,
            license: str, source_url: str | None, document_id: UUID | None = None, *,
-           service_name: str | None = None, document_type: str | None = None) -> dict:
+           service_name: str | None = None, document_type: str | None = None,
+           connection=None, reviewed: bool = False) -> dict:
     validate_file(filename, payload, settings.kb_max_upload_bytes)
+    if source_key.startswith(REVIEWED_PREFIX) != reviewed:
+        raise ValueError("Reserved reviewed incident source namespace")
+    if settings.kb_evaluation_mode and (reviewed or not canonical(source_key, digest(payload))):
+        raise ValueError("Evaluation corpus accepts only frozen canonical sources")
+    if filename.lower().endswith(".json") and not reviewed:
+        # Reject recognizable training/evaluation exports; the frozen evaluation
+        # allowlist also excludes arbitrary documents regardless of content.
+        try:
+            data = json.loads(payload.decode("utf-8-sig"))
+        except RecursionError as error:
+            raise ValueError("invalid_json_depth") from error
+        if isinstance(data, dict) and set(data) & {
+            "ground_truth", "fault_service", "seed", "seeds", "scenario", "scenarios",
+            "expected", "benchmark_version", "relevant_chunk_ids", "episodes", "is_fault",
+        }:
+            raise ValueError("Training or evaluation data cannot be indexed")
     identity = uuid5(NAMESPACE_URL, "resolveai:knowledge:" + source_key)
     if document_id is not None and document_id != identity:
         raise LookupError
     checksum = digest(payload)
     now = datetime.now(UTC)
-    with engine.begin() as connection:
+    with (engine.begin() if connection is None else nullcontext(connection)) as connection:
         if document_id is None:
             connection.execute(pg_insert(documents).values(id=identity, source_key=source_key, created_at=now)
                                .on_conflict_do_nothing())
@@ -60,10 +80,13 @@ def index_version(engine, settings, job_id: UUID, model_factory=encoder) -> str:
             doc_id = connection.execute(select(versions.c.document_id).where(versions.c.id == job_id)).scalar()
             if doc_id is None:
                 return "deleted"
-            connection.execute(select(documents.c.id).where(documents.c.id == doc_id).with_for_update()).first()
+            source_key = connection.execute(select(documents.c.source_key).where(
+                documents.c.id == doc_id).with_for_update()).scalar()
             row = connection.execute(select(versions).where(versions.c.id == job_id).with_for_update()).mappings().first()
             if row is None or row["status"] != "queued":
                 return row["status"] if row else "deleted"
+            if settings.kb_evaluation_mode and not canonical(source_key, row["checksum"]):
+                return "blocked_evaluation"
             sections = extract(row["filename"], row["payload"], settings.kb_max_upload_bytes)
             model = model_factory()
             parts = chunk_sections(sections, model.tokenizer, row["chunk_size"], row["overlap"])

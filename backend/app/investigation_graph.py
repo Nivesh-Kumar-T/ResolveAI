@@ -30,8 +30,9 @@ def trace_plan(state):
                                    or (item.facts.get("duration_ms") or 0) >= 500)))
     ids += [item.facts["trace_id"] for item in state.collected_evidence
             if item.source == "log" and item.facts.get("trace_id") and item.facts["trace_id"] not in ids]
+    ordered = sorted(dict.fromkeys(ids), key=lambda trace: trace in state.prior_trace_ids)
     return [ToolCall(name="get_trace", trace_id=trace, limit=state.tool_rows)
-            for trace in dict.fromkeys(ids) if trace not in prior][:4]
+            for trace in ordered if trace not in prior][:4]
 
 
 def finish_unknown(state, reason, cancelled=False):

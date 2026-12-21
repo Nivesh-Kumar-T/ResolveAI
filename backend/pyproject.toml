@@ -55,4 +55,5 @@ markers = [
     "knowledge_integration: requires PostgreSQL and knowledge indexing",
     "rag_integration: requires PostgreSQL and retrieval indexes",
     "investigation_integration: requires PostgreSQL and investigation checkpoints",
+    "incident_integration: requires migrated PostgreSQL for incident lifecycle and human review",
 ]

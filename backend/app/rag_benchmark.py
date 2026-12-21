@@ -77,7 +77,7 @@ def provisional_questions(rows: list[dict], count: int, fingerprint: str) -> dic
 
 def generate_questions(count: int) -> dict:
     engine = build_engine(Settings())
-    query = RetrievalQuery(query="benchmark")
+    query = RetrievalQuery(query="benchmark", evaluation_only=True)
     try:
         with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection, connection.begin():
             fingerprint = corpus_version(connection, query)
@@ -154,14 +154,14 @@ def evaluate(strategy: str, questions: list[dict], k: int) -> dict:
     try:
         labels = {UUID(chunk) for item in questions for chunk in item["relevant_chunk_ids"]}
         with engine.connect() as connection:
-            rows = connection.execute(base_query(RetrievalQuery(query="benchmark")).where(
+            rows = connection.execute(base_query(RetrievalQuery(query="benchmark", evaluation_only=True)).where(
                 chunks.c.id.in_(labels))).mappings()
             actual = {row["chunk_id"]: (row["source_key"], row["heading"]) for row in rows}
         if any(actual.get(UUID(chunk)) != (item["source_key"], item["heading"])
                for item in questions for chunk in item["relevant_chunk_ids"]):
             raise ValueError("Benchmark labels do not resolve to the seeded corpus. Import the canonical sources first.")
         start = time.perf_counter()
-        warmup = retriever.retrieve(RetrievalQuery(query=questions[0]["question"], strategy=strategy, top_k=k),
+        warmup = retriever.retrieve(RetrievalQuery(query=questions[0]["question"], strategy=strategy, top_k=k, evaluation_only=True),
                                      use_cache=False)
         warmup_ms = (time.perf_counter() - start) * 1000
         fingerprint = warmup["corpus_version"]
@@ -169,7 +169,7 @@ def evaluate(strategy: str, questions: list[dict], k: int) -> dict:
         samples = []
         for item in questions:
             start = time.perf_counter()
-            response = retriever.retrieve(RetrievalQuery(query=item["question"], strategy=strategy, top_k=k),
+            response = retriever.retrieve(RetrievalQuery(query=item["question"], strategy=strategy, top_k=k, evaluation_only=True),
                                           use_cache=False)
             elapsed = (time.perf_counter() - start) * 1000
             if response["corpus_version"] != fingerprint:

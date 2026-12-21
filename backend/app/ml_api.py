@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app import ml_models as tables
 from app.telemetry_api import authorize
 from app.telemetry_types import Service
+from app.incident_lifecycle import Lifecycle
 from ml.artifacts import ArtifactError
 
 router = APIRouter(prefix="/api/v1", tags=["anomaly detection"], dependencies=[Depends(authorize)])
@@ -32,6 +33,9 @@ class Incident(BaseModel):
     first_seen_at: datetime
     last_seen_at: datetime
     closed_at: datetime | None
+    lifecycle_state: Lifecycle
+    review_version: int
+    history_job_id: UUID | None
     affected_services: list[str]
     anomaly_count: int
     peak_score: float
@@ -61,9 +65,12 @@ def anomaly_list(request: Request, service_name: Service | None = None, incident
 
 @router.get("/incidents", response_model=list[Incident])
 def incident_list(request: Request, status: Literal["open", "closed"] | None = None,
-                  limit: Annotated[int, Query(ge=1, le=250)] = 100) -> list[dict]:
+                  limit: Annotated[int, Query(ge=1, le=250)] = 100,
+                  lifecycle_state: Lifecycle | None = None) -> list[dict]:
     table = tables.incidents
     statement = select(table).order_by(table.c.last_seen_at.desc(), table.c.id.desc()).limit(limit)
+    if lifecycle_state is not None:
+        statement = statement.where(table.c.lifecycle_state == lifecycle_state)
     if status is not None:
         statement = statement.where(table.c.closed_at.is_(None) if status == "open" else table.c.closed_at.is_not(None))
     with request.app.state.engine.connect() as connection:

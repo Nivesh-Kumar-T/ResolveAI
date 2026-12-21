@@ -34,7 +34,7 @@ def main():
     parser.add_argument("--expected-cause", help="Optional operator evaluation label; never supplied to the workflow")
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts/investigation/quality.json")
     args = parser.parse_args()
-    settings = Settings()
+    settings = Settings().model_copy(update={"kb_evaluation_mode": True})
     engine = build_engine(settings)
     try:
         row = get_for_incident(engine, args.incident_id)

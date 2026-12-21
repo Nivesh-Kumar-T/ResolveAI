@@ -10,6 +10,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app import ml_models as store, telemetry_models as telemetry
 from app.database import Base, build_engine
+from app.incident_models import audit_events
 from app.ml_inference import run_inference
 from app.settings import Settings
 from ml.artifacts import load_bundle
@@ -32,7 +33,7 @@ def test_atomic_watermark_grouping_and_incident_deduplication(tmp_path) -> None:
             connection.execute(CreateSchema(schema))
         isolated = engine.execution_options(schema_translate_map={None: schema})
         Base.metadata.create_all(isolated, tables=[
-            telemetry.logs, telemetry.metrics, store.incidents, store.anomalies, store.inference_state,
+            telemetry.logs, telemetry.metrics, store.incidents, store.anomalies, store.inference_state, audit_events,
         ])
         with isolated.begin() as connection:
             for service in ("gateway", "order", "payment"):

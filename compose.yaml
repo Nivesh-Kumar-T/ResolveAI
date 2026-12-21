@@ -16,6 +16,7 @@ x-environment: &backend_environment
   POSTGRES_USER: ${POSTGRES_USER:-resolveai}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first}
   REDIS_URL: redis://redis:6379/0
+  KB_EVALUATION_MODE: ${KB_EVALUATION_MODE:-false}
 
 x-testbed: &testbed
   <<: *backend
@@ -120,6 +121,7 @@ services:
     environment:
       <<: [*backend_environment, *ml_environment, *kb_environment, *investigation_environment, *rag_provider_environment]
       TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
+      REVIEWER_TOKENS: '${REVIEWER_TOKENS:-{}}'
       TELEMETRY_LOG_RETENTION_DAYS: ${TELEMETRY_LOG_RETENTION_DAYS:-14}
       TELEMETRY_METRIC_RETENTION_DAYS: ${TELEMETRY_METRIC_RETENTION_DAYS:-30}
       TELEMETRY_TRACE_RETENTION_DAYS: ${TELEMETRY_TRACE_RETENTION_DAYS:-14}

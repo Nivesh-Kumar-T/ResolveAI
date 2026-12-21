@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import Literal, Self
 
@@ -37,6 +38,9 @@ class Settings(BaseSettings):
     ml_late_arrival_seconds: int = Field(default=30, ge=0, le=600)
     ml_lookback_seconds: int = Field(default=600, ge=15, le=86400)
     ml_incident_gap_seconds: int = Field(default=15, ge=1, le=3600)
+
+    reviewer_tokens: dict[str, SecretStr] = Field(default_factory=dict, repr=False)
+    kb_evaluation_mode: bool = False
 
     kb_max_upload_bytes: int = Field(default=5_000_000, ge=1024, le=20_000_000)
     kb_chunk_size: int = Field(default=384, ge=32, le=510)
@@ -78,6 +82,15 @@ class Settings(BaseSettings):
             raise ValueError("Set a PostgreSQL password for production")
         if self.kb_overlap >= self.kb_chunk_size:
             raise ValueError("KB overlap must be smaller than chunk size")
+        secrets = [token.get_secret_value() for token in self.reviewer_tokens.values()]
+        if len(secrets) > 50 or any(not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", name)
+                                   for name in self.reviewer_tokens):
+            raise ValueError("Invalid reviewer identity configuration")
+        if any(len(token) < 32 or not token.isascii() or any(c.isspace() for c in token)
+               for token in secrets) or len(set(secrets)) != len(secrets):
+            raise ValueError("Reviewer tokens must be distinct and contain at least 32 ASCII characters")
+        if self.telemetry_api_token and self.telemetry_api_token.get_secret_value() in secrets:
+            raise ValueError("Reviewer credentials must differ from telemetry credentials")
         return self
 
     @property

@@ -11,6 +11,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
 from kombu.exceptions import OperationalError
 
+from app.incident_lifecycle import Conflict
 from app.investigation_store import TERMINAL, accept, cancel, events_after, get, get_for_incident
 from app.investigation_tasks import dispatch
 from app.telemetry_api import authorize
@@ -41,6 +42,8 @@ def start(request: Request, incident_id: UUID):
         row = accept(request.app.state.engine, request.app.state.settings, incident_id)
     except LookupError:
         raise HTTPException(404)
+    except Conflict as error:
+        raise HTTPException(409, str(error))
     except ValueError:
         raise HTTPException(422)
     return enqueue(request, row)

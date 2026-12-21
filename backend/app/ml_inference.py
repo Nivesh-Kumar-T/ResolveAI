@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app import ml_models as detector, telemetry_models as telemetry
 from app.settings import Settings
+from app.incident_lifecycle import Lifecycle, record_detection
 from app.telemetry_store import retry_database
 from ml.artifacts import Bundle
 from ml.features import FEATURES, METRIC_NAMES, US, as_datetime, event_from_log, extract, group_for, samples_from_rows, time_us
@@ -50,8 +51,9 @@ def attach_incident(connection: Connection, anomaly_id, service: str, instant, s
     existing = connection.execute(
         select(incidents).where(
             incidents.c.group_key == group, incidents.c.closed_at.is_(None),
+            incidents.c.lifecycle_state.not_in([Lifecycle.RESOLVED, Lifecycle.CLOSED]),
             incidents.c.last_seen_at >= first_allowed, incidents.c.last_seen_at <= instant,
-        ).order_by(incidents.c.last_seen_at.desc()).limit(1)
+        ).order_by(incidents.c.last_seen_at.desc()).limit(1).with_for_update()
     ).mappings().one_or_none()
     if existing is None:
         incident_id = uuid4()
@@ -59,6 +61,7 @@ def attach_incident(connection: Connection, anomaly_id, service: str, instant, s
             id=incident_id, group_key=group, first_seen_at=instant, last_seen_at=instant,
             affected_services=[service], anomaly_count=1, peak_score=score,
         ))
+        record_detection(connection, incident_id, instant)
     else:
         incident_id = existing["id"]
         connection.execute(update(incidents).where(incidents.c.id == incident_id).values(

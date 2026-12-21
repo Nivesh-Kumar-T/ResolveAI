@@ -1,4 +1,4 @@
-﻿"""Operator-only knowledge ingestion and indexing status APIs."""
+"""Operator-only knowledge ingestion and indexing status APIs."""
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from pydantic import HttpUrl
 from sqlalchemy import select
 
 from app.knowledge_models import documents, versions
+from app.evaluation_corpus import evaluation_condition
 from app.knowledge_store import accept, remove
 from app.knowledge_tasks import TASK
 from app.telemetry_api import authorize
@@ -21,6 +22,13 @@ License = Annotated[str, Query(min_length=1, max_length=160)]
 ServiceName = Annotated[str, Query(pattern=r"^[a-zA-Z0-9_.-]{1,128}$")]
 DocumentType = Literal["runbook", "incident", "documentation", "other"]
 PUBLIC_VERSION = [c for c in versions.c if c.name != "payload"]
+
+
+def visible_versions(request, *columns):
+    statement = select(*columns)
+    if request.app.state.settings.kb_evaluation_mode:
+        statement = statement.select_from(versions.join(documents)).where(evaluation_condition(documents, versions))
+    return statement
 
 
 async def upload(request: Request, source_key: str, filename: str, license: str,
@@ -79,13 +87,15 @@ async def revise(request: Request, document_id: UUID, source_key: SourceKey, fil
 def list_documents(request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 50,
                    after: UUID | None = None):
     statement = select(documents).order_by(documents.c.id).limit(limit + 1)
+    if request.app.state.settings.kb_evaluation_mode:
+        statement = statement.where(documents.c.id.in_(visible_versions(request, versions.c.document_id)))
     if after:
         statement = statement.where(documents.c.id > after)
     with request.app.state.engine.connect() as connection:
         rows = connection.execute(statement).mappings().all()
         items = []
         for row in rows[:limit]:
-            latest = connection.execute(select(*PUBLIC_VERSION).where(versions.c.document_id == row["id"])
+            latest = connection.execute(visible_versions(request, *PUBLIC_VERSION).where(versions.c.document_id == row["id"])
                                         .order_by(versions.c.number.desc()).limit(1)).mappings().first()
             items.append({**row, "latest": dict(latest) if latest else None})
         return {"items": items, "next_cursor": items[-1]["id"] if len(rows) > limit else None}
@@ -94,11 +104,16 @@ def list_documents(request: Request, limit: Annotated[int, Query(ge=1, le=100)] 
 @router.get("/documents/{document_id}/versions")
 def history(request: Request, document_id: UUID, limit: Annotated[int, Query(ge=1, le=100)] = 50,
             before: Annotated[int | None, Query(ge=1)] = None):
-    statement = select(*PUBLIC_VERSION).where(versions.c.document_id == document_id)
+    visible = visible_versions(request, versions.c.id).where(versions.c.document_id == document_id).limit(1)
+    statement = visible_versions(request, *PUBLIC_VERSION).where(versions.c.document_id == document_id)
     if before:
         statement = statement.where(versions.c.number < before)
     with request.app.state.engine.connect() as connection:
-        if connection.execute(select(documents.c.id).where(documents.c.id == document_id)).scalar() is None:
+        if request.app.state.settings.kb_evaluation_mode:
+            exists = connection.execute(visible).scalar()
+        else:
+            exists = connection.execute(select(documents.c.id).where(documents.c.id == document_id)).scalar()
+        if exists is None:
             raise HTTPException(404)
         return [dict(row) for row in connection.execute(statement.order_by(versions.c.number.desc()).limit(limit)).mappings()]
 
@@ -106,7 +121,7 @@ def history(request: Request, document_id: UUID, limit: Annotated[int, Query(ge=
 @router.get("/document-jobs/{job_id}")
 def status(request: Request, job_id: UUID):
     with request.app.state.engine.connect() as connection:
-        row = connection.execute(select(*PUBLIC_VERSION).where(versions.c.id == job_id)).mappings().first()
+        row = connection.execute(visible_versions(request, *PUBLIC_VERSION).where(versions.c.id == job_id)).mappings().first()
         if not row:
             raise HTTPException(404)
         return dict(row)
@@ -114,6 +129,8 @@ def status(request: Request, job_id: UUID):
 
 @router.delete("/documents/{document_id}", status_code=204)
 def delete_document(request: Request, document_id: UUID):
+    if request.app.state.settings.kb_evaluation_mode:
+        raise HTTPException(409, "Evaluation corpus deletion is disabled")
     if not remove(request.app.state.engine, document_id):
         raise HTTPException(404)
     return Response(status_code=204)

@@ -15,6 +15,7 @@ from app.telemetry_types import utc
 
 from app.knowledge_embedding import REVISION, embed, encoder
 from app.knowledge_models import chunks, documents, versions
+from app.evaluation_corpus import evaluation_condition
 
 RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L6-v2"
 RERANK_REVISION = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
@@ -32,6 +33,7 @@ class RetrievalQuery(BaseModel):
     rewrite: bool = True
     parent_child: bool = False
     observed_before: datetime | None = None
+    evaluation_only: bool = False
 
     @field_validator("observed_before")
     @classmethod
@@ -69,9 +71,11 @@ def reciprocal_rank_fusion(rankings: list[list[dict]], constant: int = 60) -> li
     return sorted(records.values(), key=lambda item: (-item["rrf_score"], str(item["chunk_id"])))
 
 
-def latest_ready(observed_before=None):
+def latest_ready(observed_before=None, evaluation_only=False):
     statement = select(versions.c.document_id, func.max(versions.c.number).label("number")).where(
         versions.c.status == "ready")
+    if evaluation_only:
+        statement = statement.select_from(versions.join(documents)).where(evaluation_condition(documents, versions))
     if observed_before:
         statement = statement.where(versions.c.observed_at < observed_before)
     return statement.group_by(versions.c.document_id).subquery()
@@ -79,6 +83,8 @@ def latest_ready(observed_before=None):
 
 def scope_conditions(query: RetrievalQuery):
     conditions = [versions.c.status == "ready", versions.c.embedding_revision == REVISION]
+    if query.evaluation_only:
+        conditions.append(evaluation_condition(documents, versions))
     if query.service_name:
         conditions.append(versions.c.service_name == query.service_name)
     if query.document_type:
@@ -89,7 +95,7 @@ def scope_conditions(query: RetrievalQuery):
 
 
 def scoped_versions(query: RetrievalQuery):
-    latest = latest_ready(query.observed_before)
+    latest = latest_ready(query.observed_before, query.evaluation_only)
     return versions.join(latest, and_(versions.c.document_id == latest.c.document_id,
                                       versions.c.number == latest.c.number)).join(documents)
 
@@ -124,6 +130,8 @@ class Retriever:
         self.lock = RLock()
 
     def retrieve(self, query: RetrievalQuery, *, use_cache: bool = True, statement_timeout_ms: int | None = None) -> dict:
+        if self.settings.kb_evaluation_mode:
+            query = query.model_copy(update={"evaluation_only": True})
         started = perf_counter()
         top_k = query.top_k or self.settings.rag_default_top_k
         candidate_k = max(top_k, self.settings.rag_candidate_k)
@@ -207,6 +215,8 @@ class Retriever:
             return result
 
     def verify(self, query: RetrievalQuery, fingerprint: str, cited: list[dict]) -> bool:
+        if self.settings.kb_evaluation_mode:
+            query = query.model_copy(update={"evaluation_only": True})
         with self.engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection, connection.begin():
             if corpus_version(connection, query) != fingerprint:
                 return False

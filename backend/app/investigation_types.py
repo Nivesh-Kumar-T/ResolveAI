@@ -102,6 +102,7 @@ class InvestigationState(BaseModel):
     classification: str = "untriaged"
     hypotheses: list[Hypothesis] = Field(default_factory=list)
     collected_evidence: list[Evidence] = Field(default_factory=list)
+    prior_trace_ids: list[TraceID] = Field(default_factory=list, max_length=50)
     tool_history: list[ToolRecord] = Field(default_factory=list)
     plan: list[ToolCall] = Field(default_factory=list)
     iteration_count: int = 0
