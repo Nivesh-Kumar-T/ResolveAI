@@ -30,6 +30,10 @@ OTLP_RESPONSES = {
 
 def authorize(request: Request) -> None:
     settings = request.app.state.settings
+    from app.security import authorize_session
+    authorize_session(request)
+    if settings.strict_auth:
+        return
     token = settings.telemetry_api_token
     if token is None:
         if settings.app_env == "production":

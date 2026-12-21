@@ -13,13 +13,14 @@ from app.rag_answer import generate_answer
 from app.rag_retrieval import RetrievalQuery, Retriever
 from app.telemetry_api import authorize
 from app.observability import logger
+from app.telemetry_types import redact_strings
 
 router = APIRouter(prefix="/api/v1/rag", tags=["retrieval"], dependencies=[Depends(authorize)])
 
 
 def retrieve_or_unavailable(request: Request, query: RetrievalQuery) -> dict:
     try:
-        return request.app.state.retriever.retrieve(query)
+        return redact_strings(request.app.state.retriever.retrieve(query))
     except Exception as error:
         logger.warning("retrieval_unavailable", extra={"fields": {"error_type": type(error).__name__}})
         raise HTTPException(503) from error
@@ -77,4 +78,4 @@ def citation(request: Request, chunk_id: UUID):
         row = connection.execute(statement).mappings().first()
         if row is None:
             raise HTTPException(404)
-        return dict(row)
+        return redact_strings(dict(row))

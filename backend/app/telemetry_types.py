@@ -56,6 +56,17 @@ def redact(text: str) -> str:
     return EMAIL.sub(REDACTED, TOKEN.sub(REDACTED, text))
 
 
+def redact_strings(value):
+    """Redact text in trusted response schemas without changing identifiers or pagination."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {key: redact_strings(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact_strings(item) for item in value]
+    return value
+
+
 def scrub(value, depth: int = 0):
     if depth >= 6:
         return "[TRUNCATED]"

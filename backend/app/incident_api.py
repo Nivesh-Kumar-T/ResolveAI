@@ -15,12 +15,16 @@ from app.incident_types import ReviewRequest, VersionedRequest
 from app.investigation_tasks import dispatch
 from app.knowledge_tasks import TASK
 from app.ml_models import incidents
-from app.worker import create_celery
+from app.worker import create_celery, send_once
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incident review"])
 
 
 def reviewer(request: Request) -> str:
+    from app.security import authorize_session
+    principal = authorize_session(request, {"reviewer", "admin"})
+    if principal is not None:
+        return f"reviewer:{principal['username']}"
     tokens = request.app.state.settings.reviewer_tokens
     if not tokens:
         raise HTTPException(403, "No reviewer credentials configured")
@@ -103,8 +107,7 @@ def index_history(request: Request, incident_id: UUID, command: VersionedRequest
         raise HTTPException(422, str(error))
     if result["status"] == "queued":
         try:
-            with create_celery(settings) as celery:
-                celery.send_task(TASK, args=[str(result["id"])], retry=False)
+            send_once(settings, TASK, str(result["id"]), create_celery)
             result["dispatch_status"] = "queued"
         except OperationalError:
             result["dispatch_status"] = "pending_retry"

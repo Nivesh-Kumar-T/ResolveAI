@@ -41,6 +41,16 @@ class Settings(BaseSettings):
 
     reviewer_tokens: dict[str, SecretStr] = Field(default_factory=dict, repr=False)
     kb_evaluation_mode: bool = False
+    auth_required: bool = False
+    dashboard_read_only: bool = False
+    session_ttl_seconds: int = Field(default=28800, ge=300, le=86400)
+    session_secure_cookie: bool = False
+    auth_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"])
+    rate_limit_enabled: bool = False
+    api_rate_per_minute: int = Field(default=600, ge=1, le=10000)
+    login_rate_per_minute: int = Field(default=10, ge=1, le=100)
+    llm_rate_per_minute: int = Field(default=30, ge=1, le=600)
+    db_statement_timeout_ms: int = Field(default=15000, ge=100, le=120000)
 
     kb_max_upload_bytes: int = Field(default=5_000_000, ge=1024, le=20_000_000)
     kb_chunk_size: int = Field(default=384, ge=32, le=510)
@@ -50,6 +60,8 @@ class Settings(BaseSettings):
     rag_candidate_k: int = Field(default=30, ge=20, le=100)
     rag_context_tokens: int = Field(default=1800, ge=128, le=8000)
     rag_cache_entries: int = Field(default=128, ge=0, le=512)
+    rag_embedding_cache_entries: int = Field(default=256, ge=0, le=2048)
+    rag_max_concurrency: int = Field(default=4, ge=1, le=16)
     rag_min_dense_similarity: float = Field(default=0.55, ge=0, le=1)
     rag_min_rerank_score: float = Field(default=0.0, ge=-20, le=20)
     rag_provider: Literal["offline", "cloud", "ollama"] = "offline"
@@ -59,6 +71,15 @@ class Settings(BaseSettings):
     rag_ollama_url: str = "http://localhost:11434"
     rag_ollama_model: str = ""
     rag_provider_timeout: int = Field(default=90, ge=1, le=180)
+    rag_cloud_allowed_hosts: list[str] = Field(default_factory=lambda: ["api.openai.com", "generativelanguage.googleapis.com"])
+    rag_ollama_allowed_hosts: list[str] = Field(default_factory=lambda: ["localhost", "127.0.0.1", "::1", "host.docker.internal", "ollama"])
+    llmops_export_enabled: bool = False
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_allowed_hosts: list[str] = Field(default_factory=lambda: ["cloud.langfuse.com", "us.cloud.langfuse.com"])
+    llm_input_price_per_million: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    llm_output_price_per_million: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
     topology_weights: Weights = Field(default_factory=Weights)
 
@@ -76,6 +97,11 @@ class Settings(BaseSettings):
     def unset_empty_token(cls, value):
         return None if value == "" else value
 
+    @field_validator("llm_input_price_per_million", "llm_output_price_per_million", mode="before")
+    @classmethod
+    def unset_empty_price(cls, value):
+        return None if value == "" else value
+
     @model_validator(mode="after")
     def validate_environment(self) -> Self:
         if self.app_env == "production" and self.postgres_password.get_secret_value() == "change-me-local":
@@ -91,7 +117,20 @@ class Settings(BaseSettings):
             raise ValueError("Reviewer tokens must be distinct and contain at least 32 ASCII characters")
         if self.telemetry_api_token and self.telemetry_api_token.get_secret_value() in secrets:
             raise ValueError("Reviewer credentials must differ from telemetry credentials")
+        from app.network_policy import validate_endpoint
+        validate_endpoint(self.rag_cloud_url, self.rag_cloud_allowed_hosts, https=True)
+        validate_endpoint(self.rag_ollama_url, self.rag_ollama_allowed_hosts, https=False)
+        if self.llmops_export_enabled:
+            validate_endpoint(self.langfuse_base_url, self.langfuse_allowed_hosts, https=True)
+            if not all(key and key.get_secret_value() for key in (self.langfuse_public_key, self.langfuse_secret_key)):
+                raise ValueError("Opt-in Langfuse export requires configured keys")
+        if self.app_env == "production" and len(self.postgres_password.get_secret_value()) < 16:
+            raise ValueError("Production PostgreSQL password must contain at least 16 characters")
         return self
+
+    @property
+    def strict_auth(self) -> bool:
+        return self.app_env == "production" or self.auth_required
 
     @property
     def database_url(self) -> URL:

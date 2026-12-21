@@ -150,6 +150,9 @@ The CLI generates testbed data when no dataset is selected, indexes missing froz
 
 ## Start here
 
+- [Security, account provisioning and reliability](docs/security.md)
+- [Performance measurements and bounded load checks](docs/performance.md)
+- [Opt-in Langfuse observability](docs/llmops.md)
 - [Git and GitHub setup](docs/git-guide.md)
 - [Architecture, database design and API contracts](docs/architecture.md)
 - [Module roadmap and acceptance criteria](docs/roadmap.md)

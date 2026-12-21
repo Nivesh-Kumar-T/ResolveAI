@@ -11,6 +11,7 @@ from app.database import build_engine
 from app.observability import configure_http, configure_logging, logger
 from app.settings import Settings
 from app.rag_retrieval import Retriever
+from app.security import router as security_router
 from ml.artifacts import ArtifactError, Registry
 
 
@@ -39,12 +40,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             app.state.engine.dispose()
 
-    app = FastAPI(title="ResolveAI API", version="0.1.0", lifespan=lifespan)
+    production = configuration.app_env == "production"
+    app = FastAPI(title="ResolveAI API", version="0.1.0", lifespan=lifespan,
+                  docs_url=None if production else "/docs", redoc_url=None if production else "/redoc",
+                  openapi_url=None if production else "/openapi.json")
     app.state.settings = configuration
     app.state.detector = Registry(configuration.ml_artifact_root, configuration.ml_model_version)
     configure_http(app)
     app.include_router(health.router, prefix="/health")
     app.include_router(api.router)
+    app.include_router(security_router)
     app.include_router(telemetry_api.router)
     app.include_router(telemetry_api.otlp)
     app.include_router(ml_api.router)

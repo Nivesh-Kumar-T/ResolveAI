@@ -1,5 +1,7 @@
 """Bounded LangGraph execution with durable application-level checkpoint hooks."""
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from contextvars import copy_context
+from threading import BoundedSemaphore
 from datetime import UTC, datetime
 from typing import Callable
 
@@ -10,16 +12,27 @@ from app.investigation_reasoning import contradictory_evidence, rank_hypotheses,
 from app.investigation_tools import EvidenceTools, scope_for, size, validate_call
 from app.investigation_types import Diagnosis, InvestigationState, ToolCall, ToolRecord
 from app.rag_answer import Draft, HTTPProvider, SYSTEM
+from app.llmops import observe
+
+
+READ_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="investigation-read")
+READ_SLOTS = BoundedSemaphore(4)
 
 
 def bounded(fn, seconds):
-    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="investigation-read")
-    future = executor.submit(fn)
+    if not READ_SLOTS.acquire(blocking=False):
+        raise TimeoutError("Read capacity reached")
+    try:
+        future = READ_EXECUTOR.submit(copy_context().run, fn)
+    except BaseException:
+        READ_SLOTS.release()
+        raise
+    future.add_done_callback(lambda _: READ_SLOTS.release())
     try:
         return future.result(timeout=seconds)
-    finally:
-        # Running work is read-only; SQL and network operations have their own timeouts.
-        executor.shutdown(wait=False, cancel_futures=True)
+    except TimeoutError:
+        future.cancel()
+        raise
 
 
 def trace_plan(state):
@@ -125,8 +138,10 @@ class Workflow:
                 record.status, record.summary = "interrupted", "Read cancelled before execution."
                 break
             try:
-                rows = bounded(lambda: self.tools.execute(call, state),
-                               min(state.tool_timeout, self.remaining(state)))
+                with observe(self.settings, "tool_call", kind="tool", tool=call.name) as observation:
+                    rows = bounded(lambda: self.tools.execute(call, state),
+                                   min(state.tool_timeout, self.remaining(state)))
+                    observation.fields["result_count"] = len(rows)
                 for row in rows:
                     cost = size(row.model_dump(mode="json"))
                     if row.id in accepted:
@@ -281,6 +296,8 @@ class Workflow:
         return graph.compile()
 
     def run(self, state):
-        with tracing_context(enabled=False):
-            return InvestigationState.model_validate(self.compile().invoke(
+        with tracing_context(enabled=False), observe(self.settings, "investigation", kind="agent", provider=state.provider) as observation:
+            result = InvestigationState.model_validate(self.compile().invoke(
                 state.model_dump(), config={"recursion_limit": state.max_tools + 6 * state.max_iterations + 20}))
+            observation.fields.update(tool_calls=len(result.tool_history), iterations=result.iteration_count)
+            return result

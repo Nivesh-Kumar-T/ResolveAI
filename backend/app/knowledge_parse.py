@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import PurePath
 
-from pypdf import PdfReader
+from pypdf import PdfReader, apply_configuration
 
 TYPES = {".pdf", ".md", ".txt", ".html", ".htm", ".json"}
 MAX_TEXT = 2_000_000
@@ -96,12 +96,20 @@ class HTMLSections(HTMLParser):
             self.lines.append(data)
 
 
-def extract(filename: str, payload: bytes, limit: int) -> list[Section]:
-    suffix = validate_file(filename, payload, limit)
-    if suffix == ".pdf":
-        reader = PdfReader(io.BytesIO(payload), strict=True)
+def pdf_sections(payload: bytes) -> list[Section]:
+    with apply_configuration(maximum_declared_stream_length=8_000_000, zlib_maximum_output_length=8_000_000,
+            lzw_maximum_output_length=8_000_000, ascii85_maximum_output_length=8_000_000,
+            array_based_stream_maximum_output_length=8_000_000, run_length_maximum_output_length=8_000_000,
+            brotli_maximum_output_length=8_000_000, jbig2_maximum_output_length=8_000_000,
+            stream_decoding_work_maximum_length=32_000_000, stream_filters_maximum_length=8,
+            page_tree_maximum_page_entries=MAX_PAGES, jbig2dec_binary=None):
+        reader = PdfReader(io.BytesIO(payload), strict=True, xref_stream_maximum_entries=50_000, xref_rebuild_maximum_entries=50_000)
         if reader.is_encrypted or len(reader.pages) > MAX_PAGES:
             raise ValueError("pdf_limit")
+        root = reader.trailer["/Root"]
+        names = root.get("/Names")
+        if "/OpenAction" in root or "/AA" in root or (names and any(key in names.get_object() for key in ("/EmbeddedFiles", "/JavaScript"))):
+            raise ValueError("pdf_active_content")
         sections = []
         total = 0
         for number, page in enumerate(reader.pages, 1):
@@ -113,6 +121,13 @@ def extract(filename: str, payload: bytes, limit: int) -> list[Section]:
             if total > MAX_TEXT:
                 raise ValueError("text_limit")
             sections.append(Section(text, page=number))
+        return sections
+
+
+def extract(filename: str, payload: bytes, limit: int) -> list[Section]:
+    suffix = validate_file(filename, payload, limit)
+    if suffix == ".pdf":
+        sections = pdf_sections(payload)
     else:
         text = payload.decode("utf-8-sig")
         if suffix == ".json":

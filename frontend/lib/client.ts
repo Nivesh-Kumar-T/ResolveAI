@@ -5,9 +5,10 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 export function apiPath(path: string) { return path.startsWith("/api/") ? path : "/api/backend/" + path; }
+export const SESSION_CREDENTIAL = "browser-session";
 export async function request(path: string, token = "", init: RequestInit = {}) {
   const headers = new Headers(init.headers);
-  if (token) headers.set("Authorization", "Bearer " + token);
+  if (token && token !== SESSION_CREDENTIAL) headers.set("Authorization", "Bearer " + token);
   const response = await fetch(apiPath(path), { ...init, headers, cache: "no-store" });
   if (!response.ok) {
     let message = response.status === 401 ? "Authorization required. Open Credentials to connect." :

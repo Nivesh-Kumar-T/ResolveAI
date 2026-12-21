@@ -1,7 +1,7 @@
 """Storage tables for each telemetry signal and the ingestion ledger."""
 
 from sqlalchemy import (
-    BigInteger, Column, DateTime, Float, ForeignKey, Index, Integer, String, Table, Text, func,
+    BigInteger, Column, DateTime, Float, ForeignKey, Index, Integer, String, Table, Text, func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -39,6 +39,7 @@ metrics = Table(
     Index("ix_telemetry_metrics_service", "service_name", "timestamp", "id"),
     Index("ix_telemetry_metrics_name", "metric_name", "timestamp", "id"),
     Index("ix_telemetry_metrics_correlation", "correlation_id", "timestamp", "id"),
+    Index("ix_telemetry_metrics_service_name_time", "service_name", "metric_name", "timestamp"),
 )
 
 traces = Table(
@@ -54,6 +55,7 @@ traces = Table(
     Index("ix_telemetry_traces_service", "service_name", "timestamp", "id"),
     Index("ix_telemetry_traces_trace", "trace_id", "timestamp", "id"),
     Index("ix_telemetry_traces_correlation", "correlation_id", "timestamp", "id"),
+    Index("ix_telemetry_traces_server_time", "timestamp", "service_name", postgresql_where=text("span_kind = 'SERVER'")),
 )
 
 batches = Table(

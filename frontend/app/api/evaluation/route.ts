@@ -1,5 +1,7 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { dashboardMode } from "@/lib/server-config";
+import { browserSession } from "@/lib/proxy";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +16,16 @@ async function read(file: string): Promise<Obj | null> {
   } catch { return null; }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (dashboardMode().strictAuth) {
+    const session = browserSession(request);
+    if (!session) return Response.json({message:"Authentication required."},{status:401});
+    try {
+      const check=await fetch(new URL("/api/v1/auth/me",process.env.API_BASE_URL??"http://127.0.0.1:8000"),
+        {headers:{cookie:session},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(5000)});
+      if(!check.ok)return Response.json({message:"Authentication required."},{status:check.status===503?503:401});
+    } catch {return Response.json({message:"Session service unavailable."},{status:503});}
+  }
   const root = process.env.EVALUATION_ROOT;
   const artifacts = root ?? path.resolve(process.cwd(), "../artifacts");
   const reports = root ? path.join(root, "reports") : path.resolve(process.cwd(), "../reports/generated");

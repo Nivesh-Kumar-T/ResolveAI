@@ -13,7 +13,8 @@ from app.evaluation_corpus import evaluation_condition
 from app.knowledge_store import accept, remove
 from app.knowledge_tasks import TASK
 from app.telemetry_api import authorize
-from app.worker import create_celery
+from app.worker import create_celery, send_once
+from app.telemetry_types import redact_strings
 
 router = APIRouter(prefix="/api/v1", tags=["knowledge"], dependencies=[Depends(authorize)])
 SourceKey = Annotated[str, Query(min_length=1, max_length=500)]
@@ -57,8 +58,7 @@ async def upload(request: Request, source_key: str, filename: str, license: str,
         raise HTTPException(404)
     if result["status"] == "queued":
         def dispatch():
-            with create_celery(settings) as celery:
-                celery.send_task(TASK, args=[str(result["id"])], retry=False)
+            send_once(settings, TASK, str(result["id"]), create_celery)
         try:
             await run_in_threadpool(dispatch)
         except OperationalError:
@@ -98,7 +98,7 @@ def list_documents(request: Request, limit: Annotated[int, Query(ge=1, le=100)] 
             latest = connection.execute(visible_versions(request, *PUBLIC_VERSION).where(versions.c.document_id == row["id"])
                                         .order_by(versions.c.number.desc()).limit(1)).mappings().first()
             items.append({**row, "latest": dict(latest) if latest else None})
-        return {"items": items, "next_cursor": items[-1]["id"] if len(rows) > limit else None}
+        return {"items": redact_strings(items), "next_cursor": items[-1]["id"] if len(rows) > limit else None}
 
 
 @router.get("/documents/{document_id}/versions")
@@ -115,7 +115,7 @@ def history(request: Request, document_id: UUID, limit: Annotated[int, Query(ge=
             exists = connection.execute(select(documents.c.id).where(documents.c.id == document_id)).scalar()
         if exists is None:
             raise HTTPException(404)
-        return [dict(row) for row in connection.execute(statement.order_by(versions.c.number.desc()).limit(limit)).mappings()]
+        return redact_strings([dict(row) for row in connection.execute(statement.order_by(versions.c.number.desc()).limit(limit)).mappings()])
 
 
 @router.get("/document-jobs/{job_id}")
@@ -124,7 +124,7 @@ def status(request: Request, job_id: UUID):
         row = connection.execute(visible_versions(request, *PUBLIC_VERSION).where(versions.c.id == job_id)).mappings().first()
         if not row:
             raise HTTPException(404)
-        return dict(row)
+        return redact_strings(dict(row))
 
 
 @router.delete("/documents/{document_id}", status_code=204)
@@ -150,5 +150,5 @@ def preview(request: Request, document_id: UUID, limit: Annotated[int, Query(ge=
             chunks.c.heading, chunks.c.page, chunks.c.text).where(chunks.c.version_id == version,
             chunks.c.ordinal > after).order_by(chunks.c.ordinal).limit(limit + 1)).mappings().all()
         items = [dict(row) for row in rows[:limit]]
-        return {"items": items, "next_after": items[-1]["ordinal"] if len(rows) > limit else None,
+        return {"items": redact_strings(items), "next_after": items[-1]["ordinal"] if len(rows) > limit else None,
                 "version_id": version}

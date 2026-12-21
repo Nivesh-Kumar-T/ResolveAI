@@ -22,7 +22,7 @@ COPY ml /workspace/ml
 COPY scripts/scenario.py /workspace/run_scenario.py
 USER resolveai
 EXPOSE 8000
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers", "--limit-concurrency", "64"]
 
 FROM base AS knowledge-dependencies
 RUN uv sync --locked --no-dev --group knowledge

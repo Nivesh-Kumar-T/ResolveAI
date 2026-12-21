@@ -2,6 +2,7 @@
 import argparse
 import json
 import re
+from getpass import getpass
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
@@ -41,6 +42,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=ROOT / "knowledge" / "sources.json")
     parser.add_argument("--api", default="http://127.0.0.1:8000")
+    parser.add_argument("--username", help="Account username for a strict-auth workspace")
     args = parser.parse_args()
     settings = Settings()
     sources = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
@@ -48,9 +50,16 @@ def main():
         raise ValueError("invalid source manifest")
     token = settings.telemetry_api_token
     headers = {"Content-Type": "application/octet-stream"}
-    if token:
+    if token and not settings.strict_auth:
         headers["Authorization"] = "Bearer " + token.get_secret_value()
     with httpx2.Client(timeout=30, follow_redirects=False, trust_env=False) as client:
+        if settings.strict_auth:
+            if not args.username:
+                parser.error("Strict authentication requires --username")
+            headers["Origin"] = settings.auth_origins[0]
+            response = client.post(args.api.rstrip("/") + "/api/v1/auth/login", headers={"Origin": headers["Origin"]},
+                json={"username": args.username, "password": getpass("Account password: ")})
+            response.raise_for_status()
         for item in sources:
             if "repo" in item:
                 payload, url = github_file(client, item["repo"], item["revision"], item["path"], settings.kb_max_upload_bytes)

@@ -3,9 +3,10 @@ import hashlib
 import json
 import re
 from collections import OrderedDict
+from copy import deepcopy
 from datetime import datetime
 from functools import lru_cache
-from threading import RLock
+from threading import RLock, BoundedSemaphore
 from time import perf_counter
 from typing import Literal
 
@@ -16,6 +17,7 @@ from app.telemetry_types import utc
 from app.knowledge_embedding import REVISION, embed, encoder
 from app.knowledge_models import chunks, documents, versions
 from app.evaluation_corpus import evaluation_condition
+from app.llmops import observe
 
 RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L6-v2"
 RERANK_REVISION = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
@@ -127,9 +129,40 @@ class Retriever:
         self.model_factory = model_factory
         self.reranker_factory = reranker_factory
         self.cache = OrderedDict()
+        self.embedding_cache = OrderedDict()
         self.lock = RLock()
+        self.model_lock = RLock()
+        self.slots = BoundedSemaphore(settings.rag_max_concurrency)
 
-    def retrieve(self, query: RetrievalQuery, *, use_cache: bool = True, statement_timeout_ms: int | None = None) -> dict:
+    def retrieve(self, query: RetrievalQuery, *, use_cache: bool = True, statement_timeout_ms: int | None = None,
+                 use_embedding_cache: bool | None = None) -> dict:
+        if not self.slots.acquire(blocking=False):
+            raise RuntimeError("retrieval_capacity_exceeded")
+        try:
+            with observe(self.settings, "retrieval", kind="retriever", strategy=query.strategy, model_revision=REVISION,
+                         top_k=query.top_k or self.settings.rag_default_top_k) as observation:
+                result = self._retrieve(query, use_cache=use_cache, statement_timeout_ms=statement_timeout_ms,
+                    use_embedding_cache=use_cache if use_embedding_cache is None else use_embedding_cache)
+                observation.fields.update(cache_hit=result["cache_hit"], embedding_cache_hit=result.get("embedding_cache_hit", False),
+                                          result_count=len(result["hits"]))
+                return result
+        finally:
+            self.slots.release()
+
+    def query_embedding(self, dense_query: str, use_cache: bool):
+        key = (REVISION, hashlib.sha256(dense_query.encode()).hexdigest())
+        with self.model_lock:
+            if use_cache and key in self.embedding_cache:
+                self.embedding_cache.move_to_end(key)
+                return self.embedding_cache[key], True
+            vector = embed(self.model_factory(), ["Represent this sentence for searching relevant passages: " + dense_query])[0]
+            if use_cache and self.settings.rag_embedding_cache_entries:
+                self.embedding_cache[key] = vector
+                while len(self.embedding_cache) > self.settings.rag_embedding_cache_entries:
+                    self.embedding_cache.popitem(last=False)
+            return vector, False
+
+    def _retrieve(self, query: RetrievalQuery, *, use_cache: bool, statement_timeout_ms: int | None, use_embedding_cache: bool) -> dict:
         if self.settings.kb_evaluation_mode:
             query = query.model_copy(update={"evaluation_only": True})
         started = perf_counter()
@@ -143,16 +176,16 @@ class Retriever:
                 connection.execute(text("SELECT set_config('statement_timeout', :timeout, true)"),
                                    {"timeout": str(max(1, min(90000, int(statement_timeout_ms))))})
             fingerprint = corpus_version(connection, query)
-            key = (fingerprint, query.model_dump_json(), top_k, candidate_k, RERANK_REVISION)
+            key = (fingerprint, hashlib.sha256(query.model_dump_json().encode()).hexdigest(), top_k, candidate_k, REVISION, RERANK_REVISION)
             with self.lock:
                 if use_cache and key in self.cache:
                     self.cache.move_to_end(key)
-                    return {**self.cache[key], "cache_hit": True, "latency_ms": (perf_counter() - started) * 1000}
+                    return {**deepcopy(self.cache[key]), "cache_hit": True, "latency_ms": (perf_counter() - started) * 1000}
             statement = base_query(query)
             dense, lexical = [], []
+            embedding_cache_hit = False
             if query.strategy != "v2":
-                with self.lock:
-                    vector = embed(self.model_factory(), ["Represent this sentence for searching relevant passages: " + dense_query])[0]
+                vector, embedding_cache_hit = self.query_embedding(dense_query, use_embedding_cache)
                 similarity = (1 - chunks.c.embedding.cosine_distance(vector)).label("dense_score")
                 dense = [dict(row) for row in connection.execute(statement.add_columns(similarity)
                          .order_by(similarity.desc(), chunks.c.id).limit(candidate_k)).mappings()]
@@ -173,7 +206,8 @@ class Retriever:
             else:
                 ranked = reciprocal_rank_fusion([dense, lexical])[:candidate_k]
                 if query.strategy == "v4" and ranked:
-                    with self.lock:
+                    with self.model_lock, observe(self.settings, "reranking", model=RERANK_MODEL, model_revision=RERANK_REVISION,
+                                                  candidate_count=len(ranked)):
                         scores = self.reranker_factory().predict(
                             [(dense_query, (item["heading"] or "") + "\n" + item["text"]) for item in ranked],
                             batch_size=16, show_progress_bar=False)
@@ -206,10 +240,11 @@ class Retriever:
                       "keyword_query": lexical_query, "corpus_version": fingerprint, "top_k": top_k,
                       "dense_candidates": len(dense), "keyword_candidates": len(lexical),
                       "hits": hits, "expanded": expanded, "cache_hit": False,
+                      "embedding_cache_hit": embedding_cache_hit,
                       "latency_ms": (perf_counter() - started) * 1000}
             if use_cache and self.settings.rag_cache_entries:
                 with self.lock:
-                    self.cache[key] = result
+                    self.cache[key] = deepcopy(result)
                     while len(self.cache) > self.settings.rag_cache_entries:
                         self.cache.popitem(last=False)
             return result

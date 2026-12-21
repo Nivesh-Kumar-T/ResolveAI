@@ -34,6 +34,7 @@ x-testbed: &testbed
 x-testbed-environment: &testbed_environment
   <<: *backend_environment
   APP_ENV: test
+  DEPLOYMENT_ENV: ${APP_ENV:-development}
   POSTGRES_HOST: testbed-db
   TESTBED_LOCAL: "1"
   TESTBED_TELEMETRY_DIR: /telemetry
@@ -74,10 +75,23 @@ x-rag-provider-environment: &rag_provider_environment
   RAG_OLLAMA_URL: ${RAG_OLLAMA_URL:-http://host.docker.internal:11434}
   RAG_OLLAMA_MODEL: ${RAG_OLLAMA_MODEL:-}
   RAG_PROVIDER_TIMEOUT: ${RAG_PROVIDER_TIMEOUT:-90}
+  RAG_CLOUD_ALLOWED_HOSTS: '${RAG_CLOUD_ALLOWED_HOSTS:-["api.openai.com","generativelanguage.googleapis.com"]}'
+  RAG_OLLAMA_ALLOWED_HOSTS: '${RAG_OLLAMA_ALLOWED_HOSTS:-["localhost","127.0.0.1","::1","host.docker.internal","ollama"]}'
+  RAG_MAX_CONCURRENCY: ${RAG_MAX_CONCURRENCY:-4}
+
+x-llmops-environment: &llmops_environment
+  LLMOPS_EXPORT_ENABLED: ${LLMOPS_EXPORT_ENABLED:-false}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
+  LANGFUSE_ALLOWED_HOSTS: '${LANGFUSE_ALLOWED_HOSTS:-["cloud.langfuse.com","us.cloud.langfuse.com"]}'
+  LLM_INPUT_PRICE_PER_MILLION: ${LLM_INPUT_PRICE_PER_MILLION:-}
+  LLM_OUTPUT_PRICE_PER_MILLION: ${LLM_OUTPUT_PRICE_PER_MILLION:-}
 
 services:
   db:
     image: pgvector/pgvector:0.8.1-pg17
+    networks: [backend_data]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-resolveai}
       POSTGRES_USER: ${POSTGRES_USER:-resolveai}
@@ -94,6 +108,7 @@ services:
 
   redis:
     image: redis:7.4.9-alpine
+    networks: [backend_data]
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     healthcheck:
@@ -104,6 +119,7 @@ services:
 
   migrate:
     <<: *backend
+    networks: [backend_data]
     environment: *backend_environment
     command: [alembic, upgrade, head]
     depends_on:
@@ -117,10 +133,20 @@ services:
       context: .
       dockerfile: backend/Dockerfile
       target: knowledge
-    networks: [default, telemetry]
+    networks: [default, telemetry, backend_data]
     environment:
-      <<: [*backend_environment, *ml_environment, *kb_environment, *investigation_environment, *rag_provider_environment]
+      <<: [*backend_environment, *ml_environment, *kb_environment, *investigation_environment, *rag_provider_environment, *llmops_environment]
       TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
+      AUTH_REQUIRED: ${AUTH_REQUIRED:-false}
+      AUTH_ORIGINS: '${AUTH_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}'
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
+      SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
+      DASHBOARD_READ_ONLY: ${DASHBOARD_READ_ONLY:-false}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-false}
+      API_RATE_PER_MINUTE: ${API_RATE_PER_MINUTE:-600}
+      LOGIN_RATE_PER_MINUTE: ${LOGIN_RATE_PER_MINUTE:-10}
+      LLM_RATE_PER_MINUTE: ${LLM_RATE_PER_MINUTE:-30}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-15000}
       REVIEWER_TOKENS: '${REVIEWER_TOKENS:-{}}'
       TELEMETRY_LOG_RETENTION_DAYS: ${TELEMETRY_LOG_RETENTION_DAYS:-14}
       TELEMETRY_METRIC_RETENTION_DAYS: ${TELEMETRY_METRIC_RETENTION_DAYS:-30}
@@ -132,6 +158,7 @@ services:
       RAG_CANDIDATE_K: ${RAG_CANDIDATE_K:-30}
       RAG_CONTEXT_TOKENS: ${RAG_CONTEXT_TOKENS:-1800}
       RAG_CACHE_ENTRIES: ${RAG_CACHE_ENTRIES:-128}
+      RAG_EMBEDDING_CACHE_ENTRIES: ${RAG_EMBEDDING_CACHE_ENTRIES:-256}
       RAG_MIN_DENSE_SIMILARITY: ${RAG_MIN_DENSE_SIMILARITY:-0.55}
       RAG_MIN_RERANK_SCORE: ${RAG_MIN_RERANK_SCORE:-0}
     volumes:
@@ -152,6 +179,7 @@ services:
 
   worker:
     <<: *backend
+    networks: [backend_data, default]
     environment:
       <<: [*backend_environment, *ml_environment, *kb_environment, *investigation_environment, *rag_provider_environment]
     volumes:
@@ -170,8 +198,9 @@ services:
 
   investigation-worker:
     <<: *backend
+    networks: [backend_data, default]
     environment:
-      <<: [*backend_environment, *investigation_environment, *rag_provider_environment]
+      <<: [*backend_environment, *investigation_environment, *rag_provider_environment, *llmops_environment]
     command: [celery, --app, "app.worker_entrypoint:celery_app", worker, --queues, investigation, --concurrency, "1", --loglevel, INFO]
     depends_on:
       migrate:
@@ -186,6 +215,7 @@ services:
 
   knowledge-worker:
     profiles: [knowledge]
+    networks: [backend_data, default]
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -204,6 +234,7 @@ services:
 
   beat:
     <<: *backend
+    networks: [backend_data]
     profiles: [ml]
     environment:
       <<: [*backend_environment, *ml_environment, *kb_environment]
@@ -218,6 +249,7 @@ services:
     environment:
       API_BASE_URL: http://api:8000
       APP_ENV: ${APP_ENV:-development}
+      AUTH_REQUIRED: ${AUTH_REQUIRED:-false}
       DASHBOARD_READ_ONLY: ${DASHBOARD_READ_ONLY:-false}
       DEMO_ENABLED: ${DEMO_ENABLED:-false}
       DEMO_BASE_URL: http://demo-controller:8020
@@ -240,6 +272,7 @@ services:
 
   smoke:
     profiles: [test]
+    networks: [backend_data, default]
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -439,6 +472,7 @@ services:
         condition: service_started
 
 networks:
+  backend_data:
   testbed:
     internal: true
   telemetry:

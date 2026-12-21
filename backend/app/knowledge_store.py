@@ -4,14 +4,18 @@ from datetime import UTC, datetime
 import json
 from hashlib import sha256
 from uuid import NAMESPACE_URL, UUID, uuid5
+from urllib.parse import urlsplit
 
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import OperationalError
 
 from app.knowledge_embedding import REVISION, chunk_sections, embed, encoder
 from app.knowledge_models import chunks, documents, versions
 from app.knowledge_parse import extract, validate_file
 from app.evaluation_corpus import REVIEWED_PREFIX, canonical
+from app.telemetry_types import redact
+from app.knowledge_parse import Section
 
 
 def digest(data: bytes) -> str:
@@ -23,6 +27,12 @@ def accept(engine, settings, source_key: str, filename: str, payload: bytes,
            service_name: str | None = None, document_type: str | None = None,
            connection=None, reviewed: bool = False) -> dict:
     validate_file(filename, payload, settings.kb_max_upload_bytes)
+    if any(redact(value) != value for value in (source_key, filename, license)):
+        raise ValueError("Sensitive metadata is not allowed")
+    if source_url:
+        parsed = urlsplit(source_url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None or parsed.password is not None or redact(source_url) != source_url:
+            raise ValueError("Invalid or sensitive source URL")
     if source_key.startswith(REVIEWED_PREFIX) != reviewed:
         raise ValueError("Reserved reviewed incident source namespace")
     if settings.kb_evaluation_mode and (reviewed or not canonical(source_key, digest(payload))):
@@ -88,6 +98,9 @@ def index_version(engine, settings, job_id: UUID, model_factory=encoder) -> str:
             if settings.kb_evaluation_mode and not canonical(source_key, row["checksum"]):
                 return "blocked_evaluation"
             sections = extract(row["filename"], row["payload"], settings.kb_max_upload_bytes)
+            if not canonical(source_key, row["checksum"]):
+                sections = [Section(redact(section.text), redact(section.heading) if section.heading else None, section.page)
+                            for section in sections]
             model = model_factory()
             parts = chunk_sections(sections, model.tokenizer, row["chunk_size"], row["overlap"])
             checksums = [digest(part.text.encode()) for part in parts]
@@ -105,6 +118,8 @@ def index_version(engine, settings, job_id: UUID, model_factory=encoder) -> str:
             connection.execute(insert(chunks), records)
             connection.execute(update(versions).where(versions.c.id == job_id).values(status="ready", payload=None))
         return "ready"
+    except OperationalError:
+        raise  # Leave the durable version queued and allow a bounded worker retry.
     except Exception as error:
         # Store only an error category. Parser/model exceptions may contain document data.
         with engine.begin() as connection:

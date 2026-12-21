@@ -51,8 +51,10 @@ def encoder():
 
 
 def embed(model, texts: list[str]) -> list[list[float]]:
-    values = model.encode(texts, batch_size=16, normalize_embeddings=True,
-                          show_progress_bar=False).tolist()
+    values = []
+    for start in range(0, len(texts), 16):
+        values.extend(model.encode(texts[start:start + 16], batch_size=16, normalize_embeddings=True,
+                                   show_progress_bar=False).tolist())
     if len(values) != len(texts) or any(len(v) != 384 or not all(map(isfinite, v)) for v in values):
         raise ValueError("invalid_embeddings")
     return values

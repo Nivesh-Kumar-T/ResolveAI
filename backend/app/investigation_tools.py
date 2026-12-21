@@ -11,6 +11,7 @@ from app.investigation_types import Evidence, InvestigationState, ToolCall
 from app.rag_retrieval import RetrievalQuery, Retriever
 from app.telemetry_types import redact
 from app.topology_store import load_topology
+from app.prompt_guard import guarded_text, looks_like_injection
 
 DEPENDENCIES = (("gateway", "order"), ("order", "payment"))
 METRICS = ("db_connection_errors", "error_rate", "mean_latency_seconds", "errors",
@@ -98,7 +99,7 @@ class EvidenceTools:
                      "duration_ms": numeric(row["duration_ms"]), "trace_id": row["trace_id"],
                      "route": safe_text(row["route"], 100)}
             result.append(self.evidence(state, "log", row["id"], row["service_name"], row["timestamp"],
-                           facts, f'{row["severity"]} {safe_text(row["message"], 250)} {facts}'))
+                           facts, f'{row["severity"]} {guarded_text(safe_text(row["message"], 250))} {facts}'))
         return result
 
     def metric_rows(self, call, state, health_only=False):
@@ -163,7 +164,7 @@ class EvidenceTools:
         response = self.retriever.retrieve(query, use_cache=False, statement_timeout_ms=state.tool_timeout * 1000)
         result = []
         for item in response["hits"]:
-            if CONTROL.search(item["source_key"]) or CONTROL.search(item["text"]):
+            if CONTROL.search(item["source_key"]) or CONTROL.search(item["text"]) or looks_like_injection(item["text"]):
                 continue
             facts = {"chunk_id": str(item["chunk_id"]), "version_id": str(item["version_id"]),
                      "source_key": safe_text(item["source_key"], 160), "heading": safe_text(item["heading"], 160),

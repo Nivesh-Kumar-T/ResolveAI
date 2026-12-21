@@ -8,6 +8,7 @@ from app.ml_models import anomalies
 from app.telemetry_models import traces
 from app.topology import Span, analyze
 from app.rag_retrieval import RetrievalQuery
+from app.prompt_guard import looks_like_injection
 
 
 def load_topology(engine, services, start, end, weights, retriever=None, timeout=30):
@@ -47,8 +48,8 @@ def load_topology(engine, services, start, end, weights, retriever=None, timeout
                     query="database OR connection OR timeout OR latency OR validation OR readiness",
                     strategy="v2", top_k=3, service_name=service, document_type="runbook", rewrite=False),
                     use_cache=False, statement_timeout_ms=remaining)
-                docs[service] = [(str(hit["chunk_id"]), hit["text"]) for hit in result["hits"]]
-            except (SQLAlchemyError, ValueError):
+                docs[service] = [(str(hit["chunk_id"]), hit["text"]) for hit in result["hits"] if not looks_like_injection(hit["text"])]
+            except (SQLAlchemyError, ValueError, RuntimeError):
                 docs_incomplete = True
     for service in services:
         docs.setdefault(service, []).extend(docs.get("shared", []))
