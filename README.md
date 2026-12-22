@@ -2,11 +2,11 @@
 
 ResolveAI is an evidence-grounded incident detection and investigation platform built around an instrumented three-service software testbed. It combines logs, metrics, distributed traces and versioned runbooks to surface anomalies, rank likely causes and give operators a report they can inspect and review.
 
-ResolveAI is a portfolio and learning project, not a production incident-management product. Its benchmark data is generated locally by controlled testbed scenarios; its measured results and limitations are documented below.
+ResolveAI combines a controlled service testbed with an observability dashboard and automated evaluation pipeline. Benchmark data is generated locally by testbed scenarios, and measured results and known limitations are documented below.
 
 ## The problem
 
-An operational alert often says that something is wrong without showing where the failure started or which evidence supports a diagnosis. ResolveAI gives a developer a repeatable environment in which to generate service failures, collect correlated telemetry, detect unusual behavior and compare investigation approaches against private scenario labels.
+An operational alert often says that something is wrong without showing where the failure started or which evidence supports a diagnosis. ResolveAI provides a repeatable environment to generate service failures, collect correlated telemetry, detect unusual behavior and compare investigation approaches against isolated scenario labels.
 
 ## Features
 
