@@ -9,6 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint app components lib e2e next.config.ts playwright.config.ts",
     "start": "next start",
     "test:e2e": "playwright test"
   },
@@ -31,8 +32,10 @@
     "@types/node": "24.13.2",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "eslint": "10.17.0",
     "postcss": "8.5.34",
     "tailwindcss": "4.3.5",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0"
   }
 }

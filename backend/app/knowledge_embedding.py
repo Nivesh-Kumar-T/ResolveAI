@@ -45,7 +45,7 @@ def encoder():
 
     model = SentenceTransformer(MODEL, revision=REVISION, device="cpu", trust_remote_code=False,
                                 model_kwargs={"use_safetensors": True}, token=False)
-    if model.get_sentence_embedding_dimension() != 384:
+    if model.get_embedding_dimension() != 384:
         raise ValueError("incompatible_embedding_dimension")
     return model
 

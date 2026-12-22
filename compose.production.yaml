@@ -1,0 +1,33 @@
+# Use with compose.yaml. TLS terminates at a host reverse proxy on port 443.
+services:
+  db:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  api:
+    ports: !reset []
+    environment:
+      APP_ENV: production
+      AUTH_REQUIRED: "true"
+      SESSION_SECURE_COOKIE: "true"
+  frontend:
+    environment:
+      APP_ENV: production
+      AUTH_REQUIRED: "true"
+      DEMO_ENABLED: "false"
+  gateway:
+    environment:
+      DEPLOYMENT_ENV: production
+  order:
+    environment:
+      DEPLOYMENT_ENV: production
+  payment:
+    environment:
+      DEPLOYMENT_ENV: production
+  demo-controller:
+    environment:
+      APP_ENV: production
+      DEMO_ENABLED: "false"
+networks:
+  backend_data:
+    internal: true

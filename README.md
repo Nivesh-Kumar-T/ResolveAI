@@ -8,9 +8,21 @@ The dashboard reads live API readiness, including PostgreSQL with pgvector and R
 
 Module 11 adds the comprehensive AI benchmark, automated generation of 108 testbed episodes, held-out comparisons, evaluation stress fixtures, ablations and model evaluation dashboard reports.
 
+Module 12 adds account and role security, reliability controls, performance optimization and opt-in LLM observability. Module 13 adds automated Docker initialization, production and public read-only deployment configurations, and GitHub Actions quality checks.
+
 ## Start locally
 
 Run these commands from the repository root with Docker running in Linux container mode and Docker Compose v2 or later available. Windows can use Docker Desktop.
+
+With Python 3.12 or later installed, initialize the complete local workspace with one command:
+
+```powershell
+python scripts/bootstrap.py
+```
+
+Bootstrap creates missing configuration securely, applies migrations, reuses or trains an anomaly model, initializes the knowledge base and cached pretrained models, and starts healthy services. Use `python scripts/bootstrap.py --full` for the additional isolated testbed and observability stack. See the [deployment guide](docs/deployment.md) for local credentials, restart, backup and production instructions.
+
+For the earlier infrastructure-only workflow, use the PowerShell development script:
 
 ```powershell
 .\scripts\dev.ps1
@@ -150,6 +162,8 @@ The CLI generates testbed data when no dataset is selected, indexes missing froz
 
 ## Start here
 
+- [One-command deployment, VM, HTTPS and backup guide](docs/deployment.md)
+- [GitHub Actions and beginner CI workflow guide](docs/ci.md)
 - [Security, account provisioning and reliability](docs/security.md)
 - [Performance measurements and bounded load checks](docs/performance.md)
 - [Opt-in Langfuse observability](docs/llmops.md)

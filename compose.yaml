@@ -22,6 +22,7 @@ x-testbed: &testbed
   <<: *backend
   profiles: [testbed]
   networks: [testbed]
+  restart: unless-stopped
   command: [uvicorn, services.testbed:create_testbed_app, --factory, --host, "0.0.0.0", --port, "8010", --no-access-log]
   volumes:
     - testbed_telemetry:/telemetry
@@ -35,6 +36,7 @@ x-testbed-environment: &testbed_environment
   <<: *backend_environment
   APP_ENV: test
   DEPLOYMENT_ENV: ${APP_ENV:-development}
+  DASHBOARD_READ_ONLY: ${DASHBOARD_READ_ONLY:-false}
   POSTGRES_HOST: testbed-db
   TESTBED_LOCAL: "1"
   TESTBED_TELEMETRY_DIR: /telemetry
@@ -47,6 +49,8 @@ x-kb-environment: &kb_environment
   KB_MAX_UPLOAD_BYTES: ${KB_MAX_UPLOAD_BYTES:-5000000}
   KB_CHUNK_SIZE: ${KB_CHUNK_SIZE:-384}
   KB_OVERLAP: ${KB_OVERLAP:-64}
+  HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+  HF_HUB_DISABLE_TELEMETRY: "1"
 
 x-ml-environment: &ml_environment
   ML_ARTIFACT_ROOT: /models
@@ -92,6 +96,7 @@ services:
   db:
     image: pgvector/pgvector:0.8.1-pg17
     networks: [backend_data]
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-resolveai}
       POSTGRES_USER: ${POSTGRES_USER:-resolveai}
@@ -109,6 +114,10 @@ services:
   redis:
     image: redis:7.4.9-alpine
     networks: [backend_data]
+    restart: unless-stopped
+    command: [redis-server, --appendonly, "yes", --appendfsync, everysec]
+    volumes:
+      - redis_data:/data
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     healthcheck:
@@ -134,6 +143,7 @@ services:
       dockerfile: backend/Dockerfile
       target: knowledge
     networks: [default, telemetry, backend_data]
+    restart: unless-stopped
     environment:
       <<: [*backend_environment, *ml_environment, *kb_environment, *investigation_environment, *rag_provider_environment, *llmops_environment]
       TELEMETRY_API_TOKEN: ${TELEMETRY_API_TOKEN:-}
@@ -162,7 +172,7 @@ services:
       RAG_MIN_DENSE_SIMILARITY: ${RAG_MIN_DENSE_SIMILARITY:-0.55}
       RAG_MIN_RERANK_SCORE: ${RAG_MIN_RERANK_SCORE:-0}
     volumes:
-      - ./artifacts/models:/models:ro
+      - ${RESOLVEAI_ARTIFACT_ROOT:-./artifacts}/models:/models:ro
       - knowledge_cache:/home/resolveai/.cache/huggingface
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -180,10 +190,11 @@ services:
   worker:
     <<: *backend
     networks: [backend_data, default]
+    restart: unless-stopped
     environment:
       <<: [*backend_environment, *ml_environment, *kb_environment, *investigation_environment, *rag_provider_environment]
     volumes:
-      - ./artifacts/models:/models:ro
+      - ${RESOLVEAI_ARTIFACT_ROOT:-./artifacts}/models:/models:ro
     command: [celery, --app, "app.worker_entrypoint:celery_app", worker, --queues, celery, --concurrency, "1", --loglevel, INFO]
     depends_on:
       migrate:
@@ -198,9 +209,20 @@ services:
 
   investigation-worker:
     <<: *backend
+    image: resolveai/api-rag:dev
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: knowledge
     networks: [backend_data, default]
+    restart: unless-stopped
     environment:
       <<: [*backend_environment, *investigation_environment, *rag_provider_environment, *llmops_environment]
+      HF_HOME: /home/resolveai/.cache/huggingface
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    volumes:
+      - knowledge_cache:/home/resolveai/.cache/huggingface
     command: [celery, --app, "app.worker_entrypoint:celery_app", worker, --queues, investigation, --concurrency, "1", --loglevel, INFO]
     depends_on:
       migrate:
@@ -214,8 +236,10 @@ services:
       retries: 8
 
   knowledge-worker:
-    profiles: [knowledge]
+    profiles: [knowledge, local]
     networks: [backend_data, default]
+    image: resolveai/api-rag:dev
+    restart: unless-stopped
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -231,21 +255,33 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, 'celery --app app.worker_entrypoint:celery_app inspect --timeout 3 --destination "celery@$$(hostname)" ping']
+      interval: 10s
+      timeout: 7s
+      retries: 8
 
   beat:
     <<: *backend
     networks: [backend_data]
-    profiles: [ml]
+    profiles: [ml, local]
+    restart: unless-stopped
     environment:
       <<: [*backend_environment, *ml_environment, *kb_environment]
     command: [celery, --app, "app.worker_entrypoint:celery_app", beat, --loglevel, INFO, --schedule, /tmp/resolveai-ml-beat]
     depends_on:
       worker:
         condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "from pathlib import Path; from redis import Redis; from app.settings import Settings; assert b'beat' in Path('/proc/1/cmdline').read_bytes(); assert Redis.from_url(str(Settings().redis_url), socket_timeout=2).ping()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   frontend:
     build: ./frontend
     networks: [default, demo_control]
+    restart: unless-stopped
     environment:
       API_BASE_URL: http://api:8000
       APP_ENV: ${APP_ENV:-development}
@@ -255,9 +291,9 @@ services:
       DEMO_BASE_URL: http://demo-controller:8020
       EVALUATION_ROOT: /evaluation
     volumes:
-      - ./artifacts/models:/evaluation/models:ro
-      - ./artifacts/training:/evaluation/training:ro
-      - ./artifacts/retrieval:/evaluation/retrieval:ro
+      - ${RESOLVEAI_ARTIFACT_ROOT:-./artifacts}/models:/evaluation/models:ro
+      - ${RESOLVEAI_ARTIFACT_ROOT:-./artifacts}/training:/evaluation/training:ro
+      - ${RESOLVEAI_ARTIFACT_ROOT:-./artifacts}/retrieval:/evaluation/retrieval:ro
       - ./reports/generated:/evaluation/reports:ro
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
@@ -295,6 +331,7 @@ services:
     image: pgvector/pgvector:0.8.1-pg17
     profiles: [testbed]
     networks: [testbed]
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-resolveai}
       POSTGRES_USER: ${POSTGRES_USER:-resolveai}
@@ -341,6 +378,8 @@ services:
     <<: *testbed
     environment:
       APP_ENV: test
+      DEPLOYMENT_ENV: ${APP_ENV:-development}
+      DASHBOARD_READ_ONLY: ${DASHBOARD_READ_ONLY:-false}
       TESTBED_LOCAL: "1"
       TESTBED_TELEMETRY_DIR: /telemetry
       TESTBED_ROLE: gateway
@@ -352,12 +391,19 @@ services:
     image: prom/prometheus:v3.9.1
     profiles: [testbed]
     networks: [testbed]
+    restart: unless-stopped
     volumes:
       - ./infra/prometheus-testbed.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
     command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.retention.time=24h]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9090/-/ready]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 
   testbed-check:
-    profiles: [testbed]
+    profiles: [tools]
     networks: [testbed]
     build:
       context: .
@@ -374,19 +420,19 @@ services:
 
   scenario:
     <<: *backend
-    profiles: [testbed]
+    profiles: [tools]
     networks: [testbed, telemetry]
     environment:
       <<: *telemetry_client
       TESTBED_CONTROL_LOCK: /control/runner.lock
-    user: "0:0"
+    user: "${RESOLVEAI_UID:-10001}:${RESOLVEAI_GID:-10001}"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
       - testbed_telemetry:/telemetry:ro
-      - testbed_control:/control
-      - ./data/generated/inference:/datasets/inference
-      - ./data/generated/ground-truth:/datasets/ground-truth
+      - testbed_control_v2:/control
+      - ${RESOLVEAI_DATA_ROOT:-./data/generated}/inference:/datasets/inference
+      - ${RESOLVEAI_DATA_ROOT:-./data/generated}/ground-truth:/datasets/ground-truth
     entrypoint: [python, /workspace/run_scenario.py]
     command: [--mode, quick]
     depends_on:
@@ -398,6 +444,7 @@ services:
   demo-controller:
     <<: *backend
     profiles: [demo]
+    restart: unless-stopped
     networks: [testbed, telemetry, demo_control]
     environment:
       <<: *telemetry_client
@@ -406,13 +453,18 @@ services:
       DASHBOARD_READ_ONLY: ${DASHBOARD_READ_ONLY:-false}
       DEMO_TOKEN: ${DEMO_TOKEN:-}
       TESTBED_CONTROL_LOCK: /control/runner.lock
-    user: "0:0"
+    user: "${RESOLVEAI_UID:-10001}:${RESOLVEAI_GID:-10001}"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
       - testbed_telemetry:/telemetry:ro
-      - testbed_control:/control
+      - testbed_control_v2:/control
     command: [uvicorn, services.demo_control:create_app, --factory, --host, "0.0.0.0", --port, "8020", --no-access-log]
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8020/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     depends_on:
       gateway:
         condition: service_healthy
@@ -423,11 +475,11 @@ services:
 
   telemetry-import:
     <<: *backend
-    profiles: [testbed]
+    profiles: [tools]
     networks: [testbed, telemetry]
     environment: *telemetry_client
     volumes:
-      - ./data/generated/inference:/datasets/inference:ro
+      - ${RESOLVEAI_DATA_ROOT:-./data/generated}/inference:/datasets/inference:ro
     entrypoint: [python, -m, services.telemetry_upload]
     depends_on:
       api:
@@ -438,6 +490,7 @@ services:
   telemetry-collector:
     image: otel/opentelemetry-collector:0.143.0
     profiles: [testbed]
+    restart: unless-stopped
     networks: [telemetry]
     environment:
       TELEMETRY_AUTHORIZATION: "Bearer ${TELEMETRY_API_TOKEN:-}"
@@ -449,7 +502,7 @@ services:
         condition: service_healthy
 
   telemetry-check:
-    profiles: [testbed]
+    profiles: [tools]
     networks: [testbed, telemetry]
     build:
       context: .
@@ -471,6 +524,41 @@ services:
       prometheus:
         condition: service_started
 
+  trainer:
+    profiles: [tools]
+    image: resolveai/training:dev
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: training
+    network_mode: none
+    user: "${RESOLVEAI_UID:-10001}:${RESOLVEAI_GID:-10001}"
+    environment:
+      ML_MODEL_VERSION: ${ML_MODEL_VERSION:-}
+      MPLCONFIGDIR: /tmp/matplotlib
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+    volumes:
+      - ${RESOLVEAI_DATA_ROOT:-./data/generated}:/workspace/data/generated:ro
+      - ${RESOLVEAI_ARTIFACT_ROOT:-./artifacts}/models:/workspace/artifacts/models
+      - ${RESOLVEAI_ARTIFACT_ROOT:-./artifacts}/training:/workspace/artifacts/training
+    command: [python, -m, ml.pipeline, --stage, verify]
+
+  initialize-knowledge:
+    profiles: [tools]
+    image: resolveai/api-rag:dev
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: knowledge
+    networks: [backend_data, default]
+    environment:
+      <<: [*backend_environment, *kb_environment]
+      HF_HOME: /home/resolveai/.cache/huggingface
+    volumes:
+      - knowledge_cache:/home/resolveai/.cache/huggingface
+    command: [python, -m, app.deployment_init]
+
 networks:
   backend_data:
   testbed:
@@ -482,7 +570,9 @@ networks:
 
 volumes:
   postgres_data:
+  redis_data:
+  prometheus_data:
   testbed_postgres:
   testbed_telemetry:
-  testbed_control:
+  testbed_control_v2:
   knowledge_cache:

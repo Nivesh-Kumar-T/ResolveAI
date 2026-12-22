@@ -73,6 +73,8 @@ def scrub(value, depth: int = 0):
     if isinstance(value, dict):
         result = {}
         for key, nested in list(value.items())[:64]:
+            if not isinstance(key, str):
+                continue
             name = re.sub(r"[^a-z0-9]", "", key.lower())
             parts = {re.sub(r"[^a-z0-9]", "", part) for part in key.lower().split(".")}
             if name in GROUND_TRUTH or parts & GROUND_TRUTH:

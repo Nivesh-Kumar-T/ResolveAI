@@ -105,6 +105,10 @@ def create_app():
 
     app = FastAPI(title="ResolveAI isolated local demo", lifespan=lifespan, docs_url=None, redoc_url=None)
 
+    @app.get("/health")
+    async def health():
+        return {"status": "alive"}
+
     def auth(request: Request):
         authorize_demo(request)
 

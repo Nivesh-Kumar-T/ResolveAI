@@ -26,6 +26,6 @@ def validate_endpoint(value: str, hosts: list[str], *, https: bool, resolve: boo
             raise ValueError("External provider address is not public")
         if resolve:
             addresses = getaddrinfo(host, 443, type=SOCK_STREAM)
-            if not addresses or any(not ip_address(row[4][0].split("%")[0]).is_global for row in addresses):
+            if not addresses or any(not ip_address(str(row[4][0]).split("%")[0]).is_global for row in addresses):
                 raise ValueError("External provider resolves to a non-public address")
     return value.rstrip("/")

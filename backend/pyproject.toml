@@ -30,7 +30,7 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest==9.2.0", {include-group = "ml"}]
 ml = ["scikit-learn==1.9.1", "matplotlib==3.11.2"]
-knowledge = ["sentence-transformers==5.1.2", "torch==2.8.0"]
+knowledge = ["sentence-transformers==5.6.0", "torch==2.13.0", "transformers==5.25.0"]
 
 [tool.uv]
 package = false

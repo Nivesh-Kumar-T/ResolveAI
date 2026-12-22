@@ -219,6 +219,7 @@ def create_testbed_app() -> FastAPI:
     if role not in ROLES:
         raise ValueError("TESTBED_ROLE must select gateway, order or payment")
     local_mode = (os.environ.get("APP_ENV") == "test" and os.environ.get("TESTBED_LOCAL") == "1"
-                  and os.environ.get("DEPLOYMENT_ENV", "development") != "production")
+                  and os.environ.get("DEPLOYMENT_ENV", "development") != "production"
+                  and os.environ.get("DASHBOARD_READ_ONLY", "false").lower() != "true")
     directory = os.environ.get("TESTBED_TELEMETRY_DIR")
     return create_service(role, local_mode=local_mode, directory=Path(directory) if directory else None)

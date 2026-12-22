@@ -22,6 +22,8 @@ Keep a small set of synthetic test fixtures in source control and write generate
 
 Module 11 delivers the [comprehensive AI evaluation suite](evaluation.md), including 108-episode generation, chronological splits, six diagnosis strategies, four ablations, replay stress fixtures, CPU benchmarking and dashboard aggregate reports. Security hardening and delivery remain subsequent milestones.
 
+Module 12 delivers [security and reliability](security.md), [LLM observability](llmops.md) and [performance measurements](performance.md). Module 13 delivers [deployment and bootstrap automation](deployment.md) plus [CI and manual bounded evaluation workflows](ci.md). External hosted deployment and workflow execution require the repository owner to configure and initiate them.
+
 ## Interview topics by milestone
 
 | Modules | Concepts |

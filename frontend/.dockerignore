@@ -2,6 +2,11 @@ node_modules
 .next
 .env
 .env.*
+.npmrc
+.local
+.secrets
+**/*.pem
+**/*.key
 *.tsbuildinfo
 next-env.d.ts
 

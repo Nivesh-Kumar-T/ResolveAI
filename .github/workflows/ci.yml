@@ -1,0 +1,169 @@
+name: ResolveAI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_ENV: test
+  RAG_PROVIDER: offline
+  LLMOPS_EXPORT_ENABLED: 'false'
+  POSTGRES_PASSWORD: ci-fixture-password
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '2'
+
+jobs:
+  backend:
+    name: Python quality and integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg17
+        env:
+          POSTGRES_DB: resolveai
+          POSTGRES_USER: resolveai
+          POSTGRES_PASSWORD: ci-fixture-password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U resolveai -d resolveai"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4.9-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      PYTHONPATH: backend:.
+      RESOLVEAI_RUN_INTEGRATION: '1'
+      RESOLVEAI_RUN_ML_INTEGRATION: '1'
+      RESOLVEAI_RUN_KNOWLEDGE_INTEGRATION: '1'
+      RESOLVEAI_RUN_RAG_INTEGRATION: '1'
+      RESOLVEAI_RUN_INVESTIGATION_INTEGRATION: '1'
+      RESOLVEAI_RUN_INCIDENT_INTEGRATION: '1'
+      RESOLVEAI_RUN_SECURITY_INTEGRATION: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install locked Python dependencies
+        run: |
+          python -m pip install uv==0.13.12
+          uv sync --locked --project backend
+      - name: Python lint
+        run: uv tool run --from ruff==0.15.7 ruff check --select E9,F63,F7,F82 backend/app backend/migrations ml services evaluation scripts tests
+      - name: Python type check
+        run: >-
+          uv tool run --from ty==0.0.35 ty check --python backend/.venv
+          scripts/bootstrap.py backend/app/network_policy.py backend/app/prompt_guard.py
+          backend/app/training_init.py backend/app/deployment_init.py backend/app/telemetry_types.py
+          backend/app/investigation_types.py backend/app/settings.py services/contracts.py ml/features.py
+      - name: Migrate integration database
+        run: uv run --locked --project backend alembic -c backend/alembic.ini upgrade head
+      - name: Unit and database integration tests
+        run: uv run --locked --project backend pytest -c backend/pyproject.toml tests -q -rs
+      - name: Deterministic evaluation regression
+        run: uv run --locked --project backend pytest -c backend/pyproject.toml tests/test_benchmark.py tests/test_ml.py tests/test_rag.py tests/test_investigation.py -q -rs
+
+  frontend:
+    name: TypeScript quality and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.23.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+
+  vulnerabilities:
+    name: Dependency vulnerability scans
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.23.0'
+      - run: python -m pip install uv==0.13.12
+      - name: Python locked dependency audit
+        run: uv audit --locked --project backend
+      - name: Node locked dependency audit
+        if: always()
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+  containers:
+    name: Docker images and deployment smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.23.0'
+      - name: Validate deployment manifests
+        run: |
+          docker compose --env-file .env.example --profile local --profile testbed --profile demo --profile tools --profile test config --quiet
+          docker compose --env-file .env.example -f compose.yaml -f compose.production.yaml -f compose.public.yaml config --quiet
+      - name: Build images
+        run: |
+          docker compose --env-file .env.example --profile local --profile testbed --profile tools --profile test build api worker frontend trainer smoke
+      - name: Run real API and frontend smoke
+        run: docker compose --env-file .env.example --profile test run --rm smoke
+      - name: Test private microservices and ingestion
+        run: |
+          docker compose --env-file .env.example --profile testbed run --rm --build testbed-check
+          docker compose --env-file .env.example --profile testbed run --rm --build telemetry-check
+      - name: Desktop and mobile browser regression
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:e2e -- --grep 'desktop and mobile pages'
+      - name: Public read-only deployment regression
+        run: |
+          docker compose --env-file .env.example --profile '*' down
+          docker compose --env-file .env.example -f compose.yaml -f compose.production.yaml -f compose.public.yaml up -d --wait api frontend
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/backend/documents)" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE http://127.0.0.1:3000/api/backend/documents/00000000-0000-0000-0000-000000000000)" = 403
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3000/api/demo/run)" = 403
+      - name: Compose logs on failure
+        if: failure()
+        run: docker compose --env-file .env.example --profile '*' logs --tail 100
+      - name: Stop CI deployment
+        if: always()
+        run: docker compose --env-file .env.example --profile '*' down --volumes --remove-orphans

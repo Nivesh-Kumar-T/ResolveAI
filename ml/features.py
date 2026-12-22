@@ -99,7 +99,7 @@ def event_from_log(row: dict) -> Event | None:
     if fields.get("event") != "http_request":
         return None
     status, duration = fields.get("status_code"), fields.get("duration_ms")
-    if (type(status) is not int or not 100 <= status <= 599 or type(duration) not in (int, float)
+    if (type(status) is not int or not 100 <= status <= 599 or not isinstance(duration, (int, float)) or type(duration) not in (int, float)
             or not isfinite(duration) or duration < 0):
         return None
     return Event(time_us(row["timestamp"]), row.get("service_name") or row["service"],
@@ -118,7 +118,7 @@ def samples_from_rows(rows: list[dict]) -> list[Sample]:
             stamp = row["end_ns"] // 1000
             service = row["service"]
         for name, value in values:
-            if name and type(value) in (int, float) and isfinite(value) and value >= 0:
+            if name and isinstance(value, (int, float)) and type(value) in (int, float) and isfinite(value) and value >= 0:
                 output.append(Sample(stamp, service, name, float(value)))
     return output
 

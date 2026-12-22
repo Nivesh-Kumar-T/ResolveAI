@@ -1,0 +1,40 @@
+# Add after compose.production.yaml for a shared, read-only viewer workspace.
+services:
+  api:
+    environment:
+      DASHBOARD_READ_ONLY: "true"
+      RAG_PROVIDER: offline
+      RAG_CLOUD_API_KEY: ""
+      LLMOPS_EXPORT_ENABLED: "false"
+      LANGFUSE_PUBLIC_KEY: ""
+      LANGFUSE_SECRET_KEY: ""
+  frontend:
+    environment:
+      DASHBOARD_READ_ONLY: "true"
+      DEMO_ENABLED: "false"
+  investigation-worker:
+    environment:
+      RAG_PROVIDER: offline
+      RAG_CLOUD_API_KEY: ""
+      LLMOPS_EXPORT_ENABLED: "false"
+      LANGFUSE_PUBLIC_KEY: ""
+      LANGFUSE_SECRET_KEY: ""
+      INVESTIGATION_AUTO_TRIGGER: "false"
+  worker:
+    environment:
+      RAG_PROVIDER: offline
+      RAG_CLOUD_API_KEY: ""
+      INVESTIGATION_AUTO_TRIGGER: "false"
+  demo-controller:
+    environment:
+      DASHBOARD_READ_ONLY: "true"
+      DEMO_ENABLED: "false"
+  gateway:
+    environment:
+      DASHBOARD_READ_ONLY: "true"
+  order:
+    environment:
+      DASHBOARD_READ_ONLY: "true"
+  payment:
+    environment:
+      DASHBOARD_READ_ONLY: "true"

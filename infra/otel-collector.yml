@@ -4,6 +4,10 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
 
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
 processors:
   batch:
     send_batch_size: 100
@@ -18,6 +22,7 @@ exporters:
       Authorization: ${env:TELEMETRY_AUTHORIZATION}
 
 service:
+  extensions: [health_check]
   pipelines:
     logs:
       receivers: [otlp]

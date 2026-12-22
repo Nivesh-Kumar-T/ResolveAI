@@ -1,0 +1,99 @@
+name: Optional real LLM evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      maximum_usd:
+        description: Maximum estimated USD (0.01 to 1.00)
+        required: true
+        type: number
+        default: 0.25
+      maximum_tokens:
+        description: Maximum reserved tokens (1000 to 100000)
+        required: true
+        type: number
+        default: 50000
+      confirm_spend:
+        description: I authorize this bounded paid benchmark
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paid-llm-evaluation
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_spend
+    environment: llm-benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      APP_ENV: test
+      POSTGRES_PASSWORD: ci-fixture-password
+      PYTHONPATH: backend:.
+      LLMOPS_EXPORT_ENABLED: 'false'
+      OMP_NUM_THREADS: '2'
+      MAX_USD: ${{ inputs.maximum_usd }}
+      MAX_TOKENS: ${{ inputs.maximum_tokens }}
+      INPUT_PRICE: ${{ vars.LLM_INPUT_PRICE_PER_MILLION }}
+      OUTPUT_PRICE: ${{ vars.LLM_OUTPUT_PRICE_PER_MILLION }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Validate spending controls
+        run: |
+          python - <<'PY'
+          import os, math
+          cost = float(os.environ['MAX_USD'])
+          tokens = int(os.environ['MAX_TOKENS'])
+          rates = [float(os.environ[key]) for key in ('INPUT_PRICE', 'OUTPUT_PRICE')]
+          assert 0.01 <= cost <= 1 and 1000 <= tokens <= 100000
+          assert all(math.isfinite(rate) and rate > 0 for rate in rates)
+          PY
+      - name: Prepare isolated evaluation environment
+        run: |
+          python -m pip install uv==0.13.12
+          uv sync --locked --project backend --group knowledge
+          mkdir -p data/generated/inference data/generated/ground-truth
+          RESOLVEAI_UID=$(id -u)
+          RESOLVEAI_GID=$(id -g)
+          export RESOLVEAI_UID RESOLVEAI_GID
+          echo "RESOLVEAI_UID=$RESOLVEAI_UID" >> "$GITHUB_ENV"
+          echo "RESOLVEAI_GID=$RESOLVEAI_GID" >> "$GITHUB_ENV"
+          docker compose --env-file .env.example up -d --wait db redis
+          uv run --locked --project backend --group knowledge alembic -c backend/alembic.ini upgrade head
+          RAG_PROVIDER=offline uv run --locked --project backend --group knowledge python -m evaluation.benchmark --mode quick --suite generate > /tmp/generation.log
+          dataset=$(grep '^Published dataset ' /tmp/generation.log | tail -n 1 | cut -d ' ' -f 3)
+          python -c 'import sys, uuid; uuid.UUID(sys.argv[1])' "$dataset"
+          echo "BENCHMARK_DATASET=$dataset" >> "$GITHUB_ENV"
+      - name: Run authorized bounded real-provider benchmark
+        env:
+          RAG_PROVIDER: cloud
+          RAG_CLOUD_API_KEY: ${{ secrets.RAG_CLOUD_API_KEY }}
+          RAG_CLOUD_MODEL: ${{ vars.RAG_CLOUD_MODEL }}
+          RAG_CLOUD_URL: ${{ vars.RAG_CLOUD_URL }}
+        run: |
+          if [ -z "$RAG_CLOUD_API_KEY" ] || [ -z "$RAG_CLOUD_MODEL" ] || [ -z "$RAG_CLOUD_URL" ]; then
+            echo 'Configure the evaluation environment secret and provider variables first.' >&2
+            exit 1
+          fi
+          uv run --locked --project backend --group knowledge python -m evaluation.benchmark --mode quick --suite agent --dataset-id "$BENCHMARK_DATASET" --case-limit 2 --challenges --concurrency 1 --token-limit 4000 --max-llm-tokens "$MAX_TOKENS" --max-cost "$MAX_USD" --input-price "$INPUT_PRICE" --output-price "$OUTPUT_PRICE" --allow-cloud
+      - name: Save aggregate evaluation results
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm-evaluation-aggregate
+          path: reports/generated/benchmark-agent-cloud-latest.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Clean up private testbed
+        if: always()
+        run: docker compose --env-file .env.example --profile '*' down --volumes --remove-orphans
